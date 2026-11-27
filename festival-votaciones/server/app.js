@@ -147,7 +147,12 @@ function createApp({ db, dataDir, port, backupDir }) {
       if (v != null && (!Number.isInteger(v) || v < 0 || v > 120)) throw bad(`La ${l} no es válida.`);
     }
     if (min_age != null && max_age != null && min_age > max_age) throw bad('La edad mínima no puede ser mayor que la máxima.');
-    const level = ['todos', 'amateur', 'profesional'].includes(b.level) ? b.level : 'todos';
+    const level = [
+    'todos',
+    'principiante',
+    'intermedio',
+    'profesional'
+].includes(b.level) ? b.level : 'todos';
     return { name, min_age, max_age, level, active: b.active === false || b.active === 0 ? 0 : 1 };
   }
   api.post('/categories', needAdmin, (req, res) => {

@@ -17,7 +17,12 @@
   const fmt = n => n == null ? '—' : Number(n).toLocaleString('es-CR', { maximumFractionDigits: 2 });
   const STATUS_LABEL = { pendiente: 'Pendiente', en_correccion: 'En corrección', aprobado: 'Aprobado', rechazado: 'Rechazado' };
   const STATUS_CLASS = { pendiente: 'warn', en_correccion: 'warn', aprobado: 'ok', rechazado: 'err' };
-  const LEVEL_LABEL = { todos: 'Todos los niveles', amateur: 'Amateur', profesional: 'Profesional' };
+ const LEVEL_LABEL = {
+    todos: 'Todos los niveles',
+    principiante: 'Principiante',
+    intermedio: 'Intermedio',
+    profesional: 'Profesional'
+};
   const ROUND_LABEL = { preparada: 'Preparada', abierta: 'Abierta', cerrada: 'Cerrada' };
   const ROUND_CLASS = { preparada: '', abierta: 'ok', cerrada: 'gold' };
 
@@ -224,8 +229,14 @@
   actions.demo = async () => {
     if (!await ask({ title: 'Cargar datos de ejemplo', message: 'Se crearán 4 categorías, 8 participantes ficticios, 3 jurados (usuarios jurado1, jurado2, jurado3 con contraseña temporal «jurado1234») y una ronda abierta.', confirm: 'Cargar' })) return;
     const cats = {};
-    for (const [n, min, max, lvl] of [['Infantil (hasta 12 años)', null, 12, 'todos'], ['Juvenil (13 a 17 años)', 13, 17, 'todos'], ['Adultos amateur', 18, null, 'amateur'], ['Adultos profesional', 18, null, 'profesional']]) {
-      cats[n] = (await POST('/api/categories', { name: n, min_age: min, max_age: max, level: lvl })).id;
+    for (const [n, min, max, lvl] of [
+    ['Principiante - Menor de edad', 0, 17, 'todos'],
+    ['Principiante - Mayor de edad', 18, null, 'todos'],
+    ['Intermedio - Menor de edad', 0, 17, 'todos'],
+    ['Intermedio - Mayor de edad', 18, null, 'todos'],
+    ['Profesional - Menor de edad', 0, 17, 'todos'],
+    ['Profesional - Mayor de edad', 18, null, 'todos']
+]) {
     }
     const k = Object.keys(cats);
     const ppl = [['Camila Rojas', 'Cami', 'Color Esperanza', k[0]], ['Mateo Vargas', null, 'Volver a Empezar', k[0]], ['Sofía Jiménez', 'Sofi', 'Latidos', k[1]], ['Daniel Mora', null, 'Mi Fuerza', k[1]],

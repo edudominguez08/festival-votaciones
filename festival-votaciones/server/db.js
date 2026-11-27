@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA_V1 = `
 CREATE TABLE users (
@@ -152,8 +152,35 @@ function migrate(db) {
       for (const [k, val] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, val);
       const c = db.prepare('INSERT INTO criteria(name,max_points,position) VALUES (?,?,?)');
       EXAMPLE_RUBRIC.forEach(([n, m], i) => c.run(n, m, i));
-      db.pragma(`user_version = ${SCHEMA_VERSION}`);
+      db.pragma('user_version = 1');
     })();
+  }
+  if (db.pragma('user_version', { simple: true }) < SCHEMA_VERSION) {
+    // SQLite no permite cambiar CHECK directamente. Reconstruir conservando IDs.
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE categories_v2 (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            min_age INTEGER,
+            max_age INTEGER,
+            level TEXT NOT NULL DEFAULT 'todos' CHECK (level IN ('todos','amateur','principiante','intermedio','profesional')),
+            active INTEGER NOT NULL DEFAULT 1
+          );
+          INSERT INTO categories_v2 (id,name,min_age,max_age,level,active)
+            SELECT id,name,min_age,max_age,level,active FROM categories;
+          DROP TABLE categories;
+          ALTER TABLE categories_v2 RENAME TO categories;
+        `);
+        const violations = db.pragma('foreign_key_check');
+        if (violations.length) throw new Error('Migración cancelada: referencias inválidas');
+        db.pragma('user_version = 2');
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
   }
 }
 
