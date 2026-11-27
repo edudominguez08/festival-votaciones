@@ -1,0 +1,53 @@
+{
+  "name": "festival-votaciones",
+  "version": "0.1.0",
+  "description": "Aplicación de votación para jurados - Festival de Canto para Personas con Procesos Oncológicos",
+  "main": "electron/main.js",
+  "author": "Festival de Canto Oncológico",
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "server": "node server/standalone.js",
+    "test": "node --test tests/api.test.js",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "cr.festival.votaciones",
+    "productName": "Festival Votaciones",
+    "npmRebuild": false,
+    "files": [
+      "electron/**",
+      "server/**",
+      "public/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  }
+}

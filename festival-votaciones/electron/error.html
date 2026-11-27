@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Sin conexión</title>
+<link rel="stylesheet" href="../public/styles.css">
+</head>
+<body>
+<div style="max-width:560px;margin:12vh auto;padding:1rem">
+  <div class="card">
+    <h1>No hay conexión con el equipo principal</h1>
+    <p>No se pudo llegar a <span class="mono" id="url"></span>.</p>
+    <ul>
+      <li>Verifique que el equipo principal esté encendido y con la aplicación abierta.</li>
+      <li>Confirme que este equipo está en la misma red (Wi‑Fi o cable).</li>
+      <li>Sus calificaciones ya enviadas están a salvo en la base de datos del equipo principal.</li>
+    </ul>
+    <p class="muted small" id="auto">Reintentando automáticamente…</p>
+    <div class="actions"><button class="btn" id="retry">Reintentar ahora</button><button class="btn secondary" id="change">Cambiar dirección del servidor</button></div>
+  </div>
+</div>
+<script src="error.js"></script>
+</body>
+</html>

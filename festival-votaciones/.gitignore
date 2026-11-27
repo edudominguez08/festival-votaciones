@@ -1,0 +1,27 @@
+
+# Dependencias
+node_modules/
+
+# Compilaciones
+dist/
+out/
+build/
+
+# Bases de datos y respaldos
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+respaldos/
+
+# Variables de entorno
+.env
+.env.*
+
+# Logs
+*.log
+
+# Archivos temporales
+.DS_Store
+Thumbs.db

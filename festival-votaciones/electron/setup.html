@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configurar Festival Votaciones</title>
+<link rel="stylesheet" href="../public/styles.css">
+<style>
+  .opt { display: block; border: 2px solid var(--line); border-radius: 14px; padding: 1rem 1.2rem; margin-bottom: .8rem; cursor: pointer; background: #fff; }
+  .opt:has(input:checked) { border-color: var(--violet); background: var(--lav-2); }
+  .opt b { font-size: 1.1rem; color: var(--plum); }
+  .opt p { margin: .2rem 0 0; font-weight: 400; color: var(--muted); }
+  .opt input[type=radio] { margin-right: .5rem; }
+  .sub { margin: .8rem 0 0 1.6rem; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 2rem 1rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Configurar este equipo</h1>
+  <p class="muted">Elija cómo se usará esta computadora en el festival. Podrá cambiarlo después desde el menú Archivo.</p>
+  <form id="f" autocomplete="off">
+    <label class="opt"><input type="radio" name="mode" value="principal"><b>Equipo principal (coordinación)</b>
+      <p>Guarda la base de datos con todas las votaciones y administra el festival. Debe ser <b>un solo equipo</b> y permanecer encendido durante la evaluación.</p>
+      <div class="sub" id="p-fields" hidden>
+        <div class="grid2">
+          <div class="field" id="pw-field"><label for="pw">Contraseña del administrador (mín. 8)</label><input id="pw" type="password" minlength="8"></div>
+          <div class="field"><label for="port">Puerto de red</label><input id="port" type="number" value="3737" min="1024" max="65535"></div>
+        </div>
+        <p class="small" id="addrs"></p>
+      </div>
+    </label>
+    <label class="opt"><input type="radio" name="mode" value="jurado"><b>Equipo de jurado</b>
+      <p>Se conecta al equipo principal por la red local para registrar calificaciones. No guarda datos propios.</p>
+      <div class="sub" id="j-fields" hidden>
+        <div class="field"><label for="srv">Dirección del equipo principal</label><input id="srv" placeholder="Ej.: 192.168.1.20"></div>
+      </div>
+    </label>
+    <p class="notice err" id="err" hidden></p>
+    <button class="btn big" id="go" type="submit">Continuar</button>
+  </form>
+</div>
+<script src="setup.js"></script>
+</body>
+</html>
