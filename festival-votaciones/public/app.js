@@ -17,12 +17,7 @@
   const fmt = n => n == null ? '—' : Number(n).toLocaleString('es-CR', { maximumFractionDigits: 2 });
   const STATUS_LABEL = { pendiente: 'Pendiente', en_correccion: 'En corrección', aprobado: 'Aprobado', rechazado: 'Rechazado' };
   const STATUS_CLASS = { pendiente: 'warn', en_correccion: 'warn', aprobado: 'ok', rechazado: 'err' };
- const LEVEL_LABEL = {
-    todos: 'Todos los niveles',
-    principiante: 'Principiante',
-    intermedio: 'Intermedio',
-    profesional: 'Profesional'
-};
+  const LEVEL_LABEL = { todos: 'Todos los niveles', principiante: 'Principiante', intermedio: 'Intermedio', profesional: 'Profesional' };
   const ROUND_LABEL = { preparada: 'Preparada', abierta: 'Abierta', cerrada: 'Cerrada' };
   const ROUND_CLASS = { preparada: '', abierta: 'ok', cerrada: 'gold' };
 
@@ -105,7 +100,12 @@
   $('#dlg').addEventListener('cancel', () => { /* Esc cierra normalmente */ });
 
   // ================= arranque y enrutamiento =================
+  const eventImage = () => state.settings.event_image || '/voces-esperanza.jpg';
+  const eventName = () => state.settings.festival_name || 'I Festival Nacional de la Canción · Voces de Esperanza';
+  function applyBrand() { const c = state.settings.event_color; document.documentElement.style.setProperty('--violet', /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#6949bb'); }
   async function boot() {
+    try { state.settings = await GET('/api/branding'); } catch { /* default local */ }
+    applyBrand();
     try { state.user = await GET('/api/me'); state.settings = state.user.settings || {}; } catch { state.user = null; }
     render();
   }
@@ -113,6 +113,7 @@
 
   function render() {
     clearTimer();
+    applyBrand();
     if (!state.user) return loginView();
     if (state.user.must_change) return passwordView(true);
     updateTitle();
@@ -146,10 +147,10 @@
   }
 
   const topbar = () => html`<header class="topbar">
-    <div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-2.7 0-4.3 1.9-4.3 4.2 0 2.5 1.7 4.5 3.4 6.7L6.8 21l3.4-1.4L12 21l1.8-1.4 3.4 1.4-4.3-7.6c1.7-2.2 3.4-4.2 3.4-6.7 0-2.3-1.6-4.2-4.3-4.2z" fill="#e3a21a"/></svg>
-    <span>${state.settings.festival_name || 'Festival de Canto'}</span></div>
+    <div class="brand"><img class="brand-art" src="${eventImage()}" alt=""><span>${eventName()}</span></div>
+    <button class="btn small" data-act="pw">Mi contraseña</button>
     <span class="who">${state.user.name === 'Administrador' ? state.user.name : state.user.name + ' · ' + (state.user.role === 'admin' ? 'Administrador' : 'Jurado')}</span>
-    <button class="btn small" data-act="logout">Cerrar sesión</button></header>`;
+    <span id="network-status" class="network-status" role="status">Verificando red…</span><button class="btn small" data-act="logout">Cerrar sesión</button></header>`;
   actions.logout = async () => { try { await POST('/api/logout'); } catch { /* ignorar */ } state.user = null; location.hash = ''; render(); };
 
   function adminShell(current) {
@@ -165,14 +166,15 @@
 
   // ================= login / contraseña =================
   function loginView() {
-    $('#app').innerHTML = html`<div class="login-wrap"><form class="login-card" data-form="login" autocomplete="off">
-      <div class="ribbon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-2.7 0-4.3 1.9-4.3 4.2 0 2.5 1.7 4.5 3.4 6.7L6.8 21l3.4-1.4L12 21l1.8-1.4 3.4 1.4-4.3-7.6c1.7-2.2 3.4-4.2 3.4-6.7 0-2.3-1.6-4.2-4.3-4.2z" fill="#e3a21a"/></svg></div>
-      <h1>Festival de Canto</h1><p class="muted">Votación de jurados · Inicie sesión</p>
-      <div class="field"><label for="u">Usuario</label><input id="u" name="username" required autofocus autocapitalize="none" spellcheck="false"></div>
-      <div class="field"><label for="p">Contraseña</label><input id="p" name="password" type="password" required></div>
-      <p class="notice err" id="lerr" hidden></p>
-      <button class="btn big" style="width:100%;justify-content:center">Entrar</button></form></div>`.s;
+    $('#app').innerHTML = html`<div class="login-wrap"><section class="login-split"><div class="login-art"><img src="${eventImage()}" alt="Imagen del festival"></div><form class="login-card" data-form="login">
+      <p class="eyebrow">SISTEMA DE EVALUACIÓN</p><h1>${eventName()}</h1><p class="muted">Acceso para coordinación y jurados</p>
+      <div class="field"><label for="u">Usuario</label><input id="u" name="username" required autofocus autocomplete="username"></div>
+      <div class="field"><label for="p">Contraseña</label><div class="pw-row"><input id="p" name="password" type="password" required autocomplete="current-password"><button type="button" class="btn secondary" data-act="toggle-pw" data-target="p" aria-pressed="false">Mostrar</button></div></div>
+      <p class="notice err" id="lerr" hidden></p><button class="btn big" style="width:100%;justify-content:center">Entrar</button>
+      <button type="button" class="text-link" data-act="forgot">¿Olvidó su contraseña?</button><p class="small muted version">Festival Votaciones · 0.2.0</p></form></section></div>`.s;
   }
+  actions['toggle-pw'] = el => { const i = document.getElementById(el.dataset.target); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Ocultar' : 'Mostrar'; el.setAttribute('aria-pressed',String(show)); };
+  actions.forgot = () => modal({title:'Recuperar contraseña',submit:'Restablecer administrador',body:html`<p><b>Jurados:</b> solicite a coordinación una contraseña temporal. No necesita correo electrónico.</p><p><b>Administrador:</b> use el código de recuperación generado previamente en Ajustes.</p><div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div><div class="field"><label>Código de recuperación<input name="code" type="password" required></label></div><div class="field"><label>Nueva contraseña<input name="next" type="password" minlength="8" required></label></div><div class="field"><label>Confirmar contraseña<input name="repeat" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{if(fd.get('next')!==fd.get('repeat'))throw new Error('Las contraseñas no coinciden.');await POST('/api/recover',{username:fd.get('username'),code:fd.get('code'),next:fd.get('next')});toast('Contraseña restablecida. Inicie sesión y genere otro código.','ok');}});
   actions.login = async (f, fd) => {
     const err = $('#lerr'); err.hidden = true;
     try {
@@ -209,6 +211,7 @@
     const [d, info] = await Promise.all([GET('/api/admin/dashboard'), GET('/api/admin/info')]);
     const empty = d.participants === 0 && d.jurors === 0;
     main().innerHTML = html`${pageHead('Resumen')}
+      <section class="event-banner"><img src="${eventImage()}" alt="Imagen del evento"><div><p class="eyebrow">COORDINACIÓN DEL FESTIVAL</p><h2>${eventName()}</h2><p>Gestione participantes, jurados y resultados desde un solo lugar.</p></div></section>
       <div class="stats">
         <div class="stat"><b>${d.approved}</b><span>participantes aprobados (de ${d.participants})</span></div>
         <div class="stat"><b>${d.jurors}</b><span>jurados activos</span></div>
@@ -227,20 +230,14 @@
   }
   actions.backup = async () => { const r = await POST('/api/backup'); toast('Respaldo creado: ' + r.file, 'ok'); };
   actions.demo = async () => {
-    if (!await ask({ title: 'Cargar datos de ejemplo', message: 'Se crearán 4 categorías, 8 participantes ficticios, 3 jurados (usuarios jurado1, jurado2, jurado3 con contraseña temporal «jurado1234») y una ronda abierta.', confirm: 'Cargar' })) return;
+    if (!await ask({ title: 'Cargar datos de ejemplo', message: 'Se crearán 6 categorías, 8 participantes ficticios, 3 jurados (usuarios jurado1, jurado2, jurado3 con contraseña temporal «jurado1234») y una ronda abierta.', confirm: 'Cargar' })) return;
     const cats = {};
-    for (const [n, min, max, lvl] of [
-    ['Principiante - Menor de edad', 0, 17, 'todos'],
-    ['Principiante - Mayor de edad', 18, null, 'todos'],
-    ['Intermedio - Menor de edad', 0, 17, 'todos'],
-    ['Intermedio - Mayor de edad', 18, null, 'todos'],
-    ['Profesional - Menor de edad', 0, 17, 'todos'],
-    ['Profesional - Mayor de edad', 18, null, 'todos']
-]) {
+    for (const [n, min, max, lvl] of [['Principiante - Menor de edad',0,17,'principiante'],['Principiante - Mayor de edad',18,null,'principiante'],['Intermedio - Menor de edad',0,17,'intermedio'],['Intermedio - Mayor de edad',18,null,'intermedio'],['Profesional - Menor de edad',0,17,'profesional'],['Profesional - Mayor de edad',18,null,'profesional']]) {
+      cats[n] = (await POST('/api/categories', { name: n, min_age: min, max_age: max, level: lvl })).id;
     }
     const k = Object.keys(cats);
     const ppl = [['Camila Rojas', 'Cami', 'Color Esperanza', k[0]], ['Mateo Vargas', null, 'Volver a Empezar', k[0]], ['Sofía Jiménez', 'Sofi', 'Latidos', k[1]], ['Daniel Mora', null, 'Mi Fuerza', k[1]],
-    ['Laura Campos', null, 'Gracias a la Vida', k[2]], ['Andrés Solano', 'Andy', 'Libre', k[2]], ['Marta Quesada', null, 'Resistiré', k[3]], ['Jorge Araya', null, 'Hoy', k[3]]];
+    ['Laura Campos', null, 'Gracias a la Vida', k[2]], ['Andrés Solano', 'Andy', 'Libre', k[2]], ['Marta Quesada', null, 'Resistiré', k[4]], ['Jorge Araya', null, 'Hoy', k[5]]];
     let turn = 1;
     for (const [full_name, artistic_name, song, c] of ppl) await POST('/api/participants', { full_name, artistic_name, song, artist: 'Intérprete original', category_id: cats[c], status: 'aprobado', turn: turn++ });
     for (let i = 1; i <= 3; i++) await POST('/api/jurors', { username: 'jurado' + i, name: 'Jurado ' + i + ' (ejemplo)', password: 'jurado1234', category_ids: Object.values(cats) });
@@ -351,7 +348,7 @@
     const rd = new FileReader(); rd.onload = () => { $('#csvt').value = rd.result; }; rd.readAsText(e.target.files[0], 'utf-8');
   });
   actions['p-template'] = () => {
-    const csv = '﻿codigo;nombre;nombre artistico;cancion;artista;categoria;estado;turno\r\n;Nombre Apellido;;Título de la canción;Artista original;Adultos amateur;aprobado;1\r\n';
+    const csv = '﻿codigo;nombre;nombre artistico;cancion;artista;categoria;estado;turno\r\n;Nombre Apellido;;Título de la canción;Artista original;Principiante - Mayor de edad;aprobado;1\r\n';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'plantilla-participantes.csv'; a.click();
   };
 
@@ -362,7 +359,7 @@
     main().innerHTML = html`${pageHead('Categorías', html`<button class="btn" data-act="c-new">Nueva categoría</button>`)}
       <div class="notice">Los rangos de edad y el cruce edad/experiencia están <b>por definir</b> con la organización (RN‑08). Aquí puede configurarlos libremente; no cambian a los participantes ya asignados.</div>
       ${!CATS.length ? html`<div class="card empty">Aún no hay categorías.</div>` : html`<div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Edad</th><th>Nivel</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${CATS.map(c => html`<tr><td><b>${c.name}</b></td><td>${c.min_age == null && c.max_age == null ? 'Todas' : `${c.min_age ?? 0} – ${c.max_age ?? '+'}`}</td><td>${LEVEL_LABEL[c.level]}</td>
+      ${CATS.map(c => html`<tr><td><b>${c.name}</b></td><td>${c.min_age == null && c.max_age == null ? 'Todas' : `${c.min_age ?? 0} – ${c.max_age ?? '+'}`}</td><td>${LEVEL_LABEL[c.level] || c.level}</td>
         <td><span class="badge ${c.active ? 'ok' : ''}">${c.active ? 'Activa' : 'Inactiva'}</span></td>
         <td class="actions" style="justify-content:flex-end"><button class="btn small secondary" data-act="c-edit" data-id="${c.id}">Editar</button><button class="btn small danger" data-act="c-del" data-id="${c.id}">Eliminar</button></td></tr>`)}</tbody></table></div>`}`.s;
   }
@@ -552,12 +549,17 @@
           <option value="criterios" ${s.tie_break === 'criterios' ? raw('selected') : ''}>Mayor puntaje en los criterios, en el orden de la rúbrica</option><option value="ninguno" ${s.tie_break === 'ninguno' ? raw('selected') : ''}>Ninguno (solo marcar el empate)</option></select></div></div>
         <div class="field"><label for="s3">Nombre del festival (aparece en pantalla y reportes)</label><input id="s3" name="festival_name" value="${s.festival_name}"></div>
         <button class="btn">Guardar ajustes</button></form>
+      <form class="card" data-form="branding"><h2>Identidad visual</h2><img class="settings-art" src="${eventImage()}" alt="Imagen actual"><div class="field"><label>Imagen del evento (PNG o JPG, máximo 1 MB)<input type="file" name="image" accept="image/png,image/jpeg"></label></div><div class="field"><label>Color principal<input type="color" name="color" value="${s.event_color || '#6949bb'}"></label></div><button class="btn">Guardar imagen y color</button> <button type="button" class="btn secondary" data-act="reset-brand">Restaurar imagen original</button></form>
+      <div class="card"><h2>Recuperación del administrador</h2><p>Genere un código de un solo uso y guárdelo fuera de esta computadora. Generar uno nuevo invalida el anterior.</p><button class="btn secondary" data-act="recovery-code">Generar código de recuperación</button></div>
       <div class="card"><h2>Seguridad de los datos</h2><p>Los votos se guardan en la base de datos SQLite de este equipo con escritura sincronizada; se hace una copia automática al iniciar, cada 10 minutos y al cerrar la aplicación.</p>
         <p class="small muted">Carpeta: <span class="mono">${info.dataDir}</span></p><button class="btn secondary" data-act="backup">Respaldar ahora</button>
         <button class="btn secondary" data-act="pw">Cambiar mi contraseña</button></div>`.s;
   }
   actions['save-settings'] = async (f, fd) => { state.settings = await PUT('/api/settings', { consolidation: fd.get('consolidation'), tie_break: fd.get('tie_break'), festival_name: fd.get('festival_name') }); updateTitle(); toast('Ajustes guardados.', 'ok'); route(); };
-  actions.pw = () => passwordView(false);
+  actions.branding = async (f,fd) => { const file=fd.get('image'); const body={event_color:fd.get('color')}; if(file && file.size){if(file.size>1024*1024 || !['image/png','image/jpeg'].includes(file.type))throw new Error('Seleccione PNG o JPG de máximo 1 MB.');body.event_image=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});} state.settings=await PUT('/api/branding',body);applyBrand();route();toast('Identidad actualizada.','ok'); };
+  actions['reset-brand']=async()=>{state.settings=await PUT('/api/branding',{event_color:'#6949bb',event_image:''});applyBrand();route();};
+  actions['recovery-code']=()=>modal({title:'Generar código',body:html`<div class="field"><label>Contraseña actual<input name="current" type="password" required></label></div>`,onSubmit:async fd=>{const r=await POST('/api/recovery-code',{current:fd.get('current')});setTimeout(()=>modal({title:'Guarde este código ahora',body:html`<p>Solo se muestra una vez. Guárdelo en un lugar seguro.</p><div class="field"><input readonly value="${r.code}" aria-label="Código de recuperación"></div>`}),50);}});
+  actions.pw = () => { clearTimer(); passwordView(false); };
 
   // ================= JURADO =================
   const QKEY = 'fv_queue';
@@ -594,7 +596,7 @@
   actions['q-flush'] = () => flushQueue();
   setInterval(flushQueue, 5000);
 
-  const jurorState = { round: null, cat: '', filter: 'todos' };
+  const jurorState = { round: null, cat: '', filter: 'pendientes' };
 
   async function viewJurado() {
     const rounds = (await GET('/api/rounds')).filter(r => r.status === 'abierta');
@@ -614,7 +616,7 @@
     main().innerHTML = html`<div class="page-head"><h1>Hola, ${state.user.name}</h1>
       <div class="actions">${rounds.length > 1 ? html`<select id="jr" aria-label="Ronda" style="width:auto">${rounds.map(r => html`<option value="${r.id}" ${r.id === jurorState.round ? raw('selected') : ''}>${r.name}</option>`)}</select>` : html`<span class="badge ok">${data.round.name} · abierta</span>`}
       <button class="btn secondary small" data-act="pw">Cambiar contraseña</button></div></div>
-      <p>Ha evaluado <b>${done}</b> de <b>${data.participants.length}</b> participantes.</p>
+      <section class="jury-progress"><p class="eyebrow">MI PROGRESO</p><h2>${done} de ${data.participants.length} participantes</h2><p>${data.participants.length-done} por evaluar · Incluye pendientes de envío</p></section>
       <div class="bar ${done === data.participants.length && done ? 'done' : ''}"><i style="width:${data.participants.length ? 100 * done / data.participants.length : 0}%"></i></div>
       <div class="chips" role="group" aria-label="Filtrar por categoría">
         <button class="chip" data-act="jcat" data-v="" aria-pressed="${jurorState.cat === ''}">Todas las categorías</button>
@@ -656,7 +658,7 @@
         <input type="range" min="0" max="${c.max_points}" step="0.5" value="${val(c) === '' ? 0 : val(c)}" aria-hidden="true" tabindex="-1" ${open ? '' : raw('disabled')}></div>`)}
       <div class="field"><label for="cm">Comentario (opcional, solo lo ve la organización)</label><textarea id="cm" rows="2" maxlength="1000" ${open ? '' : raw('disabled')}>${(prev && prev.comments) || ''}</textarea></div>
       <p class="notice err" id="everr" hidden></p>
-      <div class="total-bar"><div class="tot"><span id="tot">0</span> <small>/ ${fmt(totalMax)}</small></div>
+      <div class="total-bar"><div class="tot"><small class="total-label">PUNTAJE TOTAL</small><span id="tot">0</span> <small>/ ${fmt(totalMax)}</small></div>
         ${open ? html`<button type="submit" class="btn secondary big" data-next="0">Guardar</button><button type="submit" class="btn big" data-next="1">Guardar y siguiente</button>` : ''}</div></form>`.s;
     const form = $('#evalform');
     const recalc = () => { let t = 0; $$('.crit', form).forEach(r => { const v = parseFloat($('input[type=number]', r).value); if (Number.isFinite(v)) t += v; }); $('#tot').textContent = fmt(t); };
@@ -684,15 +686,16 @@
         if (Math.round(v * 2) / 2 !== v) { err.textContent = `«${c.name}» solo admite enteros o medios puntos.`; err.hidden = false; input.focus(); return; }
         scores[c.id] = v;
       }
+      if (!await ask({title:'Confirmar evaluación',message:`${p.display_name}: ${fmt(Object.values(scores).reduce((a,b)=>a+b,0))} / ${fmt(totalMax)} puntos. ¿Guardar esta calificación?`,confirm:'Confirmar'})) return;
       const payload = { round_id: roundId, participant_id: participantId, scores, comments: $('#cm').value };
-      let saved = false;
+      let saved = false, offline = false;
       try { await PUT('/api/jury/evaluation', payload); saved = true; toast('Calificación guardada.', 'ok'); }
       catch (e) {
-        if (e instanceof NetError) { enqueue({ ...payload, user_id: state.user.id, ts: Date.now() }); toast('Sin conexión: la calificación quedó guardada en este equipo y se enviará sola.', 'err'); saved = true; }
+        if (e instanceof NetError) { offline = true; enqueue({ ...payload, user_id: state.user.id, ts: Date.now() }); toast('Sin conexión: la calificación quedó guardada en este equipo y se enviará sola.', 'err'); saved = true; }
         else throw e;
       }
       if (!saved) return;
-      if (queued) writeQ(readQ().filter(x => x !== queued && !(x.user_id === state.user.id && x.round_id === roundId && x.participant_id === participantId)));
+      if (queued && !offline) writeQ(readQ().filter(x => x !== queued && !(x.user_id === state.user.id && x.round_id === roundId && x.participant_id === participantId)));
       if (nextFlag) {
         const q = new Set(myQ().map(x => x.participant_id)); const list = data.participants;
         const idx = list.findIndex(x => x.id === participantId);
@@ -705,6 +708,8 @@
     recalc();
   }
 
+  async function checkNetwork(){const el=$('#network-status');if(!el)return;try{await GET('/api/ping');el.textContent='● Conectado';el.classList.remove('offline');}catch{el.textContent='● Sin conexión';el.classList.add('offline');}}
+  setInterval(checkNetwork,5000);
   // ================= inicio =================
   boot();
 })();

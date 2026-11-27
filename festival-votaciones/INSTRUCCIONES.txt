@@ -1,0 +1,7 @@
+ACTUALIZACIÓN 0.2.0 — Voces de Esperanza
+Cerrar app instalada y npm start. Respaldar AppData y cambios locales antes de copiar.
+Copiar public, server, tests y ambos package*.json sobre la carpeta del proyecto (combinar carpetas, no borrarlas). No copiar ni eliminar la BD.
+Revisar git diff; ejecutar npm test y npm start.
+En Ajustes guardar nombre oficial si conserva el anterior y generar código de recuperación. Guardar el código fuera del equipo.
+Probar jurado, recuperación, imagen y votos antes de generar npm run dist.
+No incluye instalador, dependencias ni base de datos.

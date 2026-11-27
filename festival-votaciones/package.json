@@ -1,6 +1,6 @@
 {
   "name": "festival-votaciones",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Aplicación de votación para jurados - Festival de Canto para Personas con Procesos Oncológicos",
   "main": "electron/main.js",
   "author": "Festival de Canto Oncológico",

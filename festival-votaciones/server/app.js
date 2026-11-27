@@ -35,6 +35,7 @@ function createApp({ db, dataDir, port, backupDir }) {
   });
 
   // ---------- sesiones ----------
+  db.exec('CREATE TABLE IF NOT EXISTS recovery_codes (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL)');
   const sessions = new Map(); // token -> {userId, exp}
   const SESSION_MS = 12 * 60 * 60 * 1000;
   const parseCookies = h => Object.fromEntries(String(h || '').split(';').map(s => s.trim().split('=')).filter(a => a[0]).map(([k, ...v]) => [k, v.join('=')]));
@@ -52,6 +53,7 @@ function createApp({ db, dataDir, port, backupDir }) {
       if (u && u.active) { req.user = u; req.sid = sid; s.exp = Date.now() + SESSION_MS; }
       else sessions.delete(sid);
     }
+    if (req.user?.must_change && !['/me','/password','/logout','/login','/branding','/ping'].includes(req.path)) return res.status(403).json({error:'Cambie su contraseña temporal primero.'});
     next();
   });
   const needUser = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Debe iniciar sesión.' });
@@ -60,6 +62,57 @@ function createApp({ db, dataDir, port, backupDir }) {
 
   const api = express.Router();
   app.use('/api', api);
+
+  const revoke = (id, except) => { for (const [key, session] of sessions) if (session.userId === Number(id) && key !== except) sessions.delete(key); };
+  const recoveryAttempts = new Map();
+  api.get('/branding', (req, res) => {
+    const s = getSettings(db);
+    res.json({ festival_name: s.festival_name, event_image: s.event_image || '/voces-esperanza.jpg', event_color: s.event_color || '#6949bb' });
+  });
+  api.post('/recovery-code', needAdmin, (req, res) => {
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
+    if (!verifyPassword(String(req.body?.current || ''), u.password_hash)) throw bad('Contraseña actual incorrecta.');
+    const code = crypto.randomBytes(24).toString('base64url');
+    db.prepare('INSERT INTO recovery_codes(user_id,code_hash) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash').run(u.id, hashPassword(code));
+    audit(db, req.user, 'generar_codigo_recuperacion', 'users', u.id);
+    res.json({ code });
+  });
+  api.post('/recover', (req, res) => {
+    const key = req.ip; const now = Date.now();
+    let a = recoveryAttempts.get(key);
+    if (!a || a.until <= now) { a = { count: 0, until: now + 60000 }; recoveryAttempts.set(key,a); }
+    if (++a.count > 5) return res.status(429).json({error:'Demasiados intentos. Espere un minuto.'});
+    const {username, code, next} = req.body || {};
+    if (typeof next !== 'string' || next.length < 8 || next.length > 256) throw bad('La nueva contraseña debe tener entre 8 y 256 caracteres.');
+    const u = db.prepare("SELECT u.id,r.code_hash FROM users u JOIN recovery_codes r ON r.user_id=u.id WHERE u.username=? AND u.role='admin' AND u.active=1").get(String(username || '').trim());
+    if (!u || typeof code !== 'string' || code.length > 128 || !verifyPassword(code,u.code_hash)) throw bad('Usuario o código de recuperación incorrectos.');
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash=?,must_change=0 WHERE id=?').run(hashPassword(next),u.id);
+      db.prepare('DELETE FROM recovery_codes WHERE user_id=?').run(u.id);
+      audit(db,null,'recuperar_contrasena','users',u.id);
+    })();
+    revoke(u.id); recoveryAttempts.delete(key); res.json({ok:true});
+  });
+  api.put('/branding', needAdmin, (req,res) => {
+    const b = req.body || {};
+    const color = String(b.event_color || '');
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw bad('Color inválido.');
+    const up = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    db.transaction(() => {
+      if (b.event_image !== undefined) {
+        const v = b.event_image;
+        if (v !== '') {
+          const m = typeof v === 'string' && v.match(/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/);
+          if (!m || v.length > 1400000) throw bad('Imagen PNG o JPG de máximo 1 MB.');
+          const bytes = Buffer.from(m[2],'base64');
+          if (m[1] === 'png' ? bytes.subarray(0,8).toString('hex') !== '89504e470d0a1a0a' : bytes.subarray(0,3).toString('hex') !== 'ffd8ff') throw bad('Imagen inválida.');
+        }
+        up.run('event_image',v);
+      }
+      up.run('event_color',color); audit(db,req.user,'personalizar_evento','settings',null);
+    })();
+    res.json(getSettings(db));
+  });
 
   api.get('/ping', (req, res) => res.json({ ok: true, app: 'festival-votaciones' }));
 
@@ -105,6 +158,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     if (String(next || '').length < 8) throw bad('La nueva contraseña debe tener al menos 8 caracteres.');
     if (next === current) throw bad('La nueva contraseña debe ser distinta de la actual.');
     db.prepare('UPDATE users SET password_hash=?, must_change=0 WHERE id=?').run(hashPassword(next), u.id);
+    revoke(u.id, req.sid);
     audit(db, req.user, 'cambiar_contrasena', 'users', u.id);
     res.json({ ok: true });
   });
@@ -147,12 +201,7 @@ function createApp({ db, dataDir, port, backupDir }) {
       if (v != null && (!Number.isInteger(v) || v < 0 || v > 120)) throw bad(`La ${l} no es válida.`);
     }
     if (min_age != null && max_age != null && min_age > max_age) throw bad('La edad mínima no puede ser mayor que la máxima.');
-    const level = [
-    'todos',
-    'principiante',
-    'intermedio',
-    'profesional'
-].includes(b.level) ? b.level : 'todos';
+    const level = ['todos', 'amateur', 'principiante', 'intermedio', 'profesional'].includes(b.level) ? b.level : 'todos';
     return { name, min_age, max_age, level, active: b.active === false || b.active === 0 ? 0 : 1 };
   }
   api.post('/categories', needAdmin, (req, res) => {
@@ -316,6 +365,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     if (password.length < 8) throw bad('La contraseña temporal debe tener al menos 8 caracteres.');
     const r = db.prepare("UPDATE users SET password_hash=?, must_change=1 WHERE id=? AND role='jurado'").run(hashPassword(password), req.params.id);
     if (!r.changes) throw new HttpError(404, 'Jurado no encontrado.');
+    revoke(req.params.id);
     audit(db, req.user, 'restablecer_contrasena', 'users', req.params.id);
     res.json({ ok: true });
   });

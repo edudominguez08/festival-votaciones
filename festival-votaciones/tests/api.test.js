@@ -132,6 +132,7 @@ test('flujo completo: admin prepara, jurados votan, resultados y cierre', async 
 
   // Jurado 2
   const b = client(); await b.post('/api/login', { username: 'jurado2', password: 'temporal123' });
+  assert.equal((await b.post('/api/password', { current: 'temporal123', next: 'MiClave2-2026' })).status, 200);
   assert.equal((await b.get(`/api/jury/participants?round=${roundId}`)).body.participants.length, 3);
   const s2 = Object.fromEntries(crit.map((c, i) => [c.id, [28, 22, 18, 14, 9][i]]));
   await b.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: s2 });           // 91
@@ -174,4 +175,21 @@ test('flujo completo: admin prepara, jurados votan, resultados y cierre', async 
 test('respaldo: genera copia de la base de datos', async () => {
   const f = await srv.backup();
   assert.ok(fs.statSync(f).size > 0);
+});
+
+
+test('personalización y recuperación de administrador de un solo uso', async () => {
+  const admin = client(), anon = client();
+  assert.equal((await admin.post('/api/login', {username:'admin',password:'Admin-1234'})).status,200);
+  assert.equal((await anon.get('/api/branding')).status,200);
+  assert.equal((await anon.put('/api/branding',{event_color:'#123456'})).status,401);
+  assert.equal((await admin.put('/api/branding',{event_color:'#123456'})).status,200);
+  assert.equal((await anon.get('/api/branding')).body.event_color,'#123456');
+  assert.equal((await admin.post('/api/recovery-code',{current:'wrong'})).status,400);
+  const r=await admin.post('/api/recovery-code',{current:'Admin-1234'});
+  assert.equal(r.status,200); assert.ok(r.body.code.length>=32);
+  assert.equal((await anon.post('/api/recover',{username:'admin',code:r.body.code,next:'Admin-New-1234'})).status,200);
+  assert.equal((await admin.get('/api/me')).status,401);
+  assert.equal((await anon.post('/api/recover',{username:'admin',code:r.body.code,next:'Admin-Other-1234'})).status,400);
+  assert.equal((await anon.post('/api/login',{username:'admin',password:'Admin-New-1234'})).status,200);
 });

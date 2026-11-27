@@ -124,7 +124,7 @@ function verifyPassword(password, stored) {
 const DEFAULT_SETTINGS = {
   consolidation: 'promedio',     // 'promedio' | 'suma'   (PENDIENTE de aprobación por la organización)
   tie_break: 'criterios',        // 'ninguno' | 'criterios'(PENDIENTE de aprobación por la organización)
-  festival_name: 'Festival de Canto para Personas con Procesos Oncológicos'
+  festival_name: 'I Festival Nacional de la Canción · Voces de Esperanza'
 };
 
 // Rúbrica de EJEMPLO del documento de requerimientos (sección 6): NO está aprobada.
