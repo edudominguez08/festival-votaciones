@@ -126,11 +126,11 @@
 
   const ADMIN_NAV = [
     ['resumen', 'Resumen'], ['participantes', 'Participantes'], ['categorias', 'Categorías'], ['jurados', 'Jurados'],
-    ['rubrica', 'Rúbrica'], ['rondas', 'Rondas'], ['resultados', 'Resultados'], ['auditoria', 'Auditoría'], ['ajustes', 'Ajustes']
+    ['abogados','Abogados'], ['rubrica', 'Rúbrica'], ['rondas', 'Rondas'], ['resultados', 'Resultados'], ['auditoria', 'Auditoría'], ['ajustes', 'Ajustes']
   ];
   const ADMIN_VIEWS = {
     resumen: viewResumen, participantes: viewParticipantes, categorias: viewCategorias, jurados: viewJurados,
-    rubrica: viewRubrica, rondas: viewRondas, resultados: viewResultados, auditoria: viewAuditoria, ajustes: viewAjustes, acta: viewActa
+    abogados: viewLawyers, rubrica: viewRubrica, rondas: viewRondas, resultados: viewResultados, auditoria: viewAuditoria, ajustes: viewAjustes, acta: viewActa
   };
 
   function route() {
@@ -140,6 +140,8 @@
       const name = ADMIN_VIEWS[parts[0]] ? parts[0] : 'resumen';
       adminShell(name);
       Promise.resolve(ADMIN_VIEWS[name](parts.slice(1))).catch(fail);
+    } else if (state.user.role === 'abogado') {
+      observerView(parts).catch(fail);
     } else {
       jurorShell();
       const p = parts[0] === 'evaluar' ? viewEvaluar(Number(parts[1]), Number(parts[2])) : viewJurado();
@@ -150,7 +152,7 @@
   const topbar = () => html`<header class="topbar">
     <div class="brand"><img class="brand-art" src="${eventImage()}" alt=""><span>${eventName()}</span></div>
     <button class="btn small" data-act="pw">Mi contraseña</button>
-    <span class="who">${state.user.name === 'Administrador' ? state.user.name : state.user.name + ' · ' + (state.user.role === 'admin' ? 'Administrador' : 'Jurado')}</span>
+    <span class="who">${state.user.name === 'Administrador' ? state.user.name : state.user.name + ' · ' + (state.user.role === 'admin' ? 'Administrador' : state.user.role === 'abogado' ? 'Abogado · Solo lectura' : 'Jurado')}</span>
     <span id="network-status" class="network-status" role="status">Verificando red…</span><button class="btn small" data-act="logout">Cerrar sesión</button></header>`;
   actions.logout = async () => { try { await POST('/api/logout'); } catch { /* ignorar */ } state.user = null; location.hash = ''; render(); };
 
@@ -168,20 +170,25 @@
   // ================= login / contraseña =================
   function loginView() {
     $('#app').innerHTML = html`<div class="login-wrap"><section class="login-split"><div class="login-art"><img src="${eventImage()}" alt="Imagen del festival"></div><form class="login-card" data-form="login">
-      <p class="eyebrow">SISTEMA DE EVALUACIÓN</p><h1>${eventName()}</h1><p class="muted">Acceso para coordinación y jurados</p>
+      <p class="eyebrow">SISTEMA DE EVALUACIÓN</p><h1>${eventName()}</h1><p class="muted">Acceso para coordinación, jurados y fiscalización</p>
       <div class="field"><label for="u">Usuario</label><input id="u" name="username" required autofocus autocomplete="username"></div>
       <div class="field"><label for="p">Contraseña</label><div class="pw-row"><input id="p" name="password" type="password" required autocomplete="current-password"><button type="button" class="btn secondary" data-act="toggle-pw" data-target="p" aria-pressed="false">Mostrar</button></div></div>
       <p class="notice err" id="lerr" hidden></p><button class="btn big" style="width:100%;justify-content:center">Entrar</button>
-      <button type="button" class="text-link" data-act="forgot">¿Olvidó su contraseña?</button><p class="small muted version">Festival Votaciones · 0.2.0</p></form></section></div>`.s;
+      <button type="button" class="text-link" data-act="forgot">¿Olvidó su contraseña?</button><p class="small muted version">Festival Votaciones · 0.3.0</p></form></section></div>`.s;
   }
   actions['toggle-pw'] = el => { const i = document.getElementById(el.dataset.target); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Ocultar' : 'Mostrar'; el.setAttribute('aria-pressed',String(show)); };
-  actions.forgot = () => modal({title:'Recuperar contraseña',submit:'Restablecer administrador',body:html`<p><b>Jurados:</b> solicite a coordinación una contraseña temporal. No necesita correo electrónico.</p><p><b>Administrador:</b> use el código de recuperación generado previamente en Ajustes.</p><div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div><div class="field"><label>Código de recuperación<input name="code" type="password" required></label></div><div class="field"><label>Nueva contraseña<input name="next" type="password" minlength="8" required></label></div><div class="field"><label>Confirmar contraseña<input name="repeat" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{if(fd.get('next')!==fd.get('repeat'))throw new Error('Las contraseñas no coinciden.');await POST('/api/recover',{username:fd.get('username'),code:fd.get('code'),next:fd.get('next')});toast('Contraseña restablecida. Inicie sesión y genere otro código.','ok');}});
+  actions.forgot = () => modal({title:'Recuperar contraseña',body:html`<p>Jurados y abogados: soliciten una contraseña temporal a coordinación.</p><p>Administrador: solicite un código por correo o use el código de emergencia previamente guardado.</p><button type="button" class="btn" data-act="email-request">Enviar código por correo</button> <button type="button" class="btn secondary" data-act="email-confirm">Ya tengo código</button> <button type="button" class="btn secondary" data-act="offline-recover">Código de emergencia</button>`});
+  const nextModal=opts=>{closeModal();modal(opts);};
+  actions['email-request']=()=>nextModal({title:'Enviar código',submit:'Enviar',body:html`<div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div>`,onSubmit:async fd=>{const result=await POST('/api/recover-email/request',{username:fd.get('username')});toast(result.message,'ok');setTimeout(()=>actions['email-confirm'](),100);}});
+  const recoverModal=(email)=>nextModal({title:email?'Código recibido por correo':'Código de emergencia',submit:'Restablecer',body:html`<div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div><div class="field"><label>Código<input name="code" type="password" required></label></div><div class="field"><label>Nueva contraseña<input name="next" type="password" minlength="8" maxlength="256" required></label></div><div class="field"><label>Confirmar contraseña<input name="repeat" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{if(fd.get('next')!==fd.get('repeat'))throw new Error('Las contraseñas no coinciden.');await POST(email?'/api/recover-email/confirm':'/api/recover',{username:fd.get('username'),code:fd.get('code'),next:fd.get('next')});toast('Contraseña restablecida. Inicie sesión.','ok');}});
+  actions['email-confirm']=()=>recoverModal(true);
+  actions['offline-recover']=()=>recoverModal(false);
   actions.login = async (f, fd) => {
     const err = $('#lerr'); err.hidden = true;
     try {
       state.user = await POST('/api/login', { username: fd.get('username'), password: fd.get('password') });
       try { const me = await GET('/api/me'); state.settings = me.settings || {}; } catch { /* ignorar */ }
-      location.hash = state.user.role === 'admin' ? '#/resumen' : '#/jurado';
+      location.hash = state.user.role === 'jurado' ? '#/jurado' : '#/resumen';
       render(); flushQueue();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
@@ -206,6 +213,38 @@
       state.user.must_change = false; toast('Contraseña actualizada.', 'ok'); render();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
+
+  // ================= FISCALIZACIÓN =================
+  function readonlyTable(headers, rows) {
+    return html`<div class="table-wrap"><table><thead><tr>${headers.map(h=>html`<th>${h}</th>`)}</tr></thead><tbody>${rows.map(row=>html`<tr>${row.map(v=>html`<td>${v??'—'}</td>`)}</tr>`)}</tbody></table></div>`;
+  }
+  async function observerView(parts) {
+    const nav=[['resumen','Resumen'],['participantes','Participantes'],['categorias','Categorías'],['jurados','Jurados'],['rubrica','Rúbrica'],['rondas','Rondas'],['resultados','Resultados'],['auditoria','Auditoría']];
+    const section=nav.some(([k])=>k===parts[0])?parts[0]:'resumen';
+    $('#app').innerHTML=html`${topbar()}<div class="layout"><nav class="nav">${nav.map(([k,label])=>html`<a href="#/${k}" ${k===section?raw('aria-current="page"'):''}>${label}</a>`)}</nav><main id="main"><p>Cargando…</p></main></div>`.s;
+    const show=body=>{if(state.user?.role==='abogado' && location.hash.replace(/^#\/?/,'').split('/')[0]===section)main().innerHTML=html`${pageHead(nav.find(([k])=>k===section)[1])}<div class="notice info">Fiscalización legal · Solo lectura. No puede votar ni modificar información.</div>${body}`.s;};
+    if(section==='resumen'){const d=await GET('/api/admin/dashboard');show(html`<div class="card"><h2>Resumen del festival</h2><p>Participantes: ${d.participants} · Aprobados: ${d.approved} · Jurados: ${d.jurors} · Evaluaciones: ${d.evaluations}</p></div>${roundsTable(d.rounds,false)}`);}
+    if(section==='participantes'){const a=await GET('/api/participants');show(readonlyTable(['Código','Nombre','Categoría','Género musical','Canción','Estado'],a.map(x=>[x.code,x.full_name,x.category_name,x.musical_genre,x.song,STATUS_LABEL[x.status]])));}
+    if(section==='categorias'){const a=await GET('/api/categories');show(readonlyTable(['Categoría','Edad mínima','Edad máxima','Nivel','Estado'],a.map(x=>[x.name,x.min_age,x.max_age,LEVEL_LABEL[x.level]||LEGACY_LEVEL[x.level],x.active?'Activa':'Inactiva'])));}
+    if(section==='jurados'){const a=await GET('/api/jurors');show(readonlyTable(['Nombre','Usuario','Estado'],a.map(x=>[x.name,x.username,x.active?'Activo':'Inactivo'])));}
+    if(section==='rubrica'){const a=await GET('/api/criteria');show(readonlyTable(['Criterio','Máximo','Peso %'],a.map(x=>[x.name,x.max_points,x.weight])));}
+    if(section==='rondas'){show(roundsTable(await GET('/api/rounds'),false));}
+    if(section==='auditoria'){const a=await GET('/api/audit?limit=500');show(readonlyTable(['Fecha','Usuario','Acción','Entidad'],a.map(x=>[x.ts,x.username,x.action,x.entity])));}
+    if(section==='resultados'){
+      const rounds=await GET('/api/rounds');if(!rounds.length){show(html`<p>No hay rondas.</p>`);return;}
+      const id=Number(parts[1])||rounds[rounds.length-1].id;
+      const refresh=async()=>{const [res,prog,detail]=await Promise.all([GET('/api/results?round='+id),GET('/api/progress?round='+id),GET('/api/observer/evaluations?round='+id)]);
+        show(html`<div class="actions">${rounds.map(x=>html`<a class="btn secondary" href="#/resultados/${x.id}">${x.name}</a>`)}</div>${resultsHtml(res,prog)}<h2>Detalle de evaluaciones recibidas</h2>${readonlyTable(['Participante','Jurado',...detail.criteria.map(c=>c.name),'Total','Fecha'],detail.rows.map(e=>[e.participant,e.juror,...detail.criteria.map(c=>e.scores[c.id]),e.total+' / '+e.total_max,e.updated_at]))}`);};
+      await refresh();if(state.user?.role==='abogado'&&location.hash.startsWith('#/resultados'))setTimer(()=>refresh().catch(fail),10000);
+    }
+  }
+  async function viewLawyers(){
+    const list=await GET('/api/lawyers');
+    main().innerHTML=html`${pageHead('Abogados · Fiscalización',html`<button class="btn" data-act="law-new">Agregar abogado</button>`)}<p class="muted">Acceso de solo lectura, sin permisos de votación ni administración.</p>${readonlyTable(['Nombre','Usuario','Estado','Acciones'],list.map(x=>[x.name,x.username,x.active?'Activo':'Inactivo',html`<button class="btn secondary small" data-act="law-edit" data-id="${x.id}">Editar</button> <button class="btn secondary small" data-act="law-reset" data-id="${x.id}">Restablecer contraseña</button>`]))}`.s;
+    actions['law-new']=()=>modal({title:'Nuevo abogado',body:html`<div class="field"><label>Nombre<input name="name" required></label></div><div class="field"><label>Usuario<input name="username" required></label></div><div class="field"><label>Contraseña temporal<input name="password" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers',Object.fromEntries(fd));viewLawyers();}});
+    actions['law-edit']=el=>{const x=list.find(x=>x.id===Number(el.dataset.id));modal({title:'Editar abogado',body:html`<div class="field"><label>Nombre<input name="name" value="${x.name}" required></label></div><label><input type="checkbox" name="active" ${x.active?raw('checked'):''}> Activo</label>`,onSubmit:async fd=>{await PUT('/api/lawyers/'+x.id,{name:fd.get('name'),active:fd.has('active')});viewLawyers();}});};
+    actions['law-reset']=el=>modal({title:'Restablecer contraseña',body:html`<div class="field"><label>Nueva contraseña temporal<input name="password" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers/'+el.dataset.id+'/reset-password',{password:fd.get('password')});toast('Contraseña temporal guardada.','ok');}});
+  }
 
   // ================= ADMIN: resumen =================
   async function viewResumen() {
@@ -541,7 +580,7 @@
   }
 
   async function viewAjustes() {
-    const s = await GET('/api/settings'); const info = await GET('/api/admin/info');
+    const s = await GET('/api/settings'); const info = await GET('/api/admin/info'); const recovery=await GET('/api/recovery-status');
     main().innerHTML = html`${pageHead('Ajustes')}
       <form class="card" data-form="save-settings"><h2>Reglas de evaluación</h2>
         <div class="notice">Estas reglas están <b>pendientes de aprobación</b> por la organización (preguntas 5 y 6 del documento). Cualquier cambio queda en auditoría.</div>
@@ -552,7 +591,7 @@
         <div class="field"><label for="s3">Nombre del festival (aparece en pantalla y reportes)</label><input id="s3" name="festival_name" value="${s.festival_name}"></div>
         <button class="btn">Guardar ajustes</button></form>
       <form class="card" data-form="branding"><h2>Identidad visual</h2><img class="settings-art" src="${eventImage()}" alt="Imagen actual"><div class="field"><label>Imagen del evento (PNG o JPG, máximo 1 MB)<input type="file" name="image" accept="image/png,image/jpeg"></label></div><div class="field"><label>Color principal<input type="color" name="color" value="${s.event_color || '#6949bb'}"></label></div><button class="btn">Guardar imagen y color</button> <button type="button" class="btn secondary" data-act="reset-brand">Restaurar imagen original</button></form>
-      <div class="card"><h2>Recuperación del administrador</h2><p>Genere un código de un solo uso y guárdelo fuera de esta computadora. Generar uno nuevo invalida el anterior.</p><button class="btn secondary" data-act="recovery-code">Generar código de recuperación</button></div>
+      <div class="card"><h2>Recuperación del administrador</h2><p>Correo: ${recovery.configured?'Configurado en el servidor':'Pendiente de configurar en el servidor'}. La recuperación requiere Internet.</p><p>Como respaldo de emergencia, genere un código de un solo uso y guárdelo fuera de esta computadora. Generar uno nuevo invalida el anterior.</p><button class="btn secondary" data-act="recovery-code">Generar código de recuperación</button></div>
       <div class="card"><h2>Seguridad de los datos</h2><p>Los votos se guardan en la base de datos SQLite de este equipo con escritura sincronizada; se hace una copia automática al iniciar, cada 10 minutos y al cerrar la aplicación.</p>
         <p class="small muted">Carpeta: <span class="mono">${info.dataDir}</span></p><button class="btn secondary" data-act="backup">Respaldar ahora</button>
         <button class="btn secondary" data-act="pw">Cambiar mi contraseña</button></div>`.s;

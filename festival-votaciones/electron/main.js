@@ -45,7 +45,9 @@ function createWindow() {
     icon: path.join(__dirname, '..', 'public', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if(win && !win.isDestroyed()) win.show(); });
+  win.webContents.on('did-finish-load',()=>{if(win&&!win.isDestroyed())win.show();});
+  setTimeout(()=>{if(win&&!win.isDestroyed()&&!win.isVisible())win.show();},4000);
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {
@@ -142,8 +144,8 @@ function buildMenu() {
 }
 
 // ---------- ciclo de vida ----------
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { buildMenu(); launch(); });
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+app.whenReady().then(() => { if(!app.hasSingleInstanceLock())return; buildMenu(); launch(); }).catch(e=>dialog.showErrorBox('Festival Votaciones',String(e.message||e)));
 app.on('window-all-closed', () => app.quit());
 let quitting = false;
 app.on('before-quit', async e => {

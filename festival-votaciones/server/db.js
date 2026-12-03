@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 const SCHEMA_V1 = `
 CREATE TABLE users (
@@ -124,7 +124,7 @@ function verifyPassword(password, stored) {
 const DEFAULT_SETTINGS = {
   consolidation: 'promedio',     // 'promedio' | 'suma'   (PENDIENTE de aprobación por la organización)
   tie_break: 'criterios',        // 'ninguno' | 'criterios'(PENDIENTE de aprobación por la organización)
-  festival_name: 'I Festival Nacional de la Canción · Voces de Esperanza'
+  festival_name: 'Festival Voces de Esperanza'
 };
 
 // Rúbrica de EJEMPLO del documento de requerimientos (sección 6): NO está aprobada.
@@ -203,6 +203,24 @@ function migrate(db) {
       EXAMPLE_RUBRIC.forEach(([name,weight],i)=>ins.run(name,i,weight));
       db.pragma('user_version = 4');
     })();
+  }
+  if (db.pragma('user_version', { simple: true }) < 5) {
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(`CREATE TABLE users_v5 (
+          id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','jurado','abogado')),
+          password_hash TEXT NOT NULL, must_change INTEGER NOT NULL DEFAULT 0,
+          active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        );
+        INSERT INTO users_v5 SELECT id,username,name,role,password_hash,must_change,active,created_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_v5 RENAME TO users;`);
+        if (db.pragma('foreign_key_check').length) throw new Error('Migración de usuarios: referencias inválidas.');
+        db.pragma('user_version = 5');
+      })();
+    } finally { db.pragma('foreign_keys = ON'); }
   }
 }
 

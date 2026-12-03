@@ -4,6 +4,7 @@ const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const ExcelJS = require('exceljs');
+const nodemailer = require('nodemailer');
 const { hashPassword, verifyPassword, getSettings, audit, backupTo } = require('./db');
 const { consolidate, scoreEvaluation } = require('./scoring');
 
@@ -65,6 +66,77 @@ function createApp({ db, dataDir, port, backupDir }) {
 
   const revoke = (id, except) => { for (const [key, session] of sessions) if (session.userId === Number(id) && key !== except) sessions.delete(key); };
   const recoveryAttempts = new Map();
+  const emailAttempts = new Map();
+  db.exec('CREATE TABLE IF NOT EXISTS email_recovery (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)');
+  // SMTP credentials are server-only environment variables, never settings or API data.
+  const mailConfig = () => {
+    const { FESTIVAL_SMTP_USER:user, FESTIVAL_SMTP_PASSWORD:pass, FESTIVAL_RECOVERY_EMAIL:recipient }=process.env;
+    return user && pass && recipient ? {user,pass,recipient} : null;
+  };
+  api.get('/recovery-status', needAdmin, (req,res)=>res.json({configured:!!mailConfig()}));
+  api.post('/recover-email/request', async (req,res)=>{
+    const config=mailConfig();
+    if (!config) throw new HttpError(503,'La recuperación por correo no está configurada en el equipo principal.');
+    const key=req.ip, now=Date.now();
+    const u=db.prepare("SELECT id FROM users WHERE username=? AND role='admin' AND active=1").get(String(req.body?.username||'').trim());
+    const accountKey=u?'admin:'+u.id:null;
+    if ((emailAttempts.get(key)||0)>now || (accountKey && (emailAttempts.get(accountKey)||0)>now)) throw new HttpError(429,'Espere un minuto antes de solicitar otro código.');
+    emailAttempts.set(key,now+60000);
+    if (u) {
+      emailAttempts.set(accountKey,now+60000);
+      const code=crypto.randomInt(0,100000000).toString().padStart(8,'0');
+      db.prepare('INSERT INTO email_recovery(user_id,code_hash,expires,attempts) VALUES (?,?,?,0) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,expires=excluded.expires,attempts=0').run(u.id,hashPassword(code),now+600000);
+      try {
+        const transport=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:config.user,pass:config.pass},connectionTimeout:10000,socketTimeout:15000});
+        await transport.sendMail({from:config.user,to:config.recipient,subject:'Festival: código de recuperación',text:'Su código de recuperación es '+code+'. Vence en 10 minutos. Si no lo solicitó, ignore este mensaje.'});
+        audit(db,null,'solicitar_recuperacion_correo','users',u.id);
+      } catch {
+        db.prepare('DELETE FROM email_recovery WHERE user_id=?').run(u.id);
+        // Keep the response generic, including delivery failures, to avoid exposing accounts.
+        audit(db,null,'fallo_envio_recuperacion','users',u.id);
+      }
+    }
+    res.json({ok:true,message:'Si la cuenta está autorizada, recibirá un código por correo.'});
+  });
+  api.post('/recover-email/confirm',(req,res)=>{
+    const {username,code,next}=req.body||{};
+    if(typeof next!=='string'||next.length<8||next.length>256) throw bad('La contraseña debe tener entre 8 y 256 caracteres.');
+    const u=db.prepare("SELECT u.id,r.code_hash,r.expires,r.attempts FROM users u JOIN email_recovery r ON r.user_id=u.id WHERE u.username=? AND u.role='admin' AND u.active=1").get(String(username||'').trim());
+    if(!u||u.expires<=Date.now()||u.attempts>=5) throw bad('Código inválido o vencido.');
+    db.prepare('UPDATE email_recovery SET attempts=attempts+1 WHERE user_id=?').run(u.id);
+    if(typeof code!=='string'||!/^\d{8}$/.test(code)||!verifyPassword(code,u.code_hash)) throw bad('Código inválido o vencido.');
+    db.transaction(()=>{
+      db.prepare('UPDATE users SET password_hash=?,must_change=0 WHERE id=?').run(hashPassword(next),u.id);
+      db.prepare('DELETE FROM email_recovery WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM recovery_codes WHERE user_id=?').run(u.id);
+      audit(db,null,'recuperar_por_correo','users',u.id);
+    })();
+    revoke(u.id);res.json({ok:true});
+  });
+  const needObserver=(req,res,next)=>!req.user?res.status(401).json({error:'Debe iniciar sesión.'}):['admin','abogado'].includes(req.user.role)?next():res.status(403).json({error:'Acceso restringido.'});
+  api.get('/lawyers',needAdmin,(req,res)=>res.json(db.prepare("SELECT id,username,name,active,created_at FROM users WHERE role='abogado' ORDER BY name").all()));
+  api.post('/lawyers',needAdmin,(req,res)=>{
+    const {username,name,password}=req.body||{};
+    if(typeof username!=='string'||! /^[A-Za-z0-9._-]{3,30}$/.test(username)||typeof name!=='string'||!name.trim()||name.length>200||typeof password!=='string'||password.length<8||password.length>256) throw bad('Complete nombre, usuario válido y contraseña temporal de 8 a 256 caracteres.');
+    let id;
+    try{id=db.prepare("INSERT INTO users(username,name,role,password_hash,must_change) VALUES (?,?,'abogado',?,1)").run(username,name.trim(),hashPassword(password)).lastInsertRowid;}
+    catch(e){if(/UNIQUE/.test(e.message))throw conflict('Ese usuario ya existe.');throw e;}
+    audit(db,req.user,'crear_abogado','users',id,{username,name});res.json({id});
+  });
+  api.put('/lawyers/:id',needAdmin,(req,res)=>{
+    const {name,active}=req.body||{};
+    if(typeof name!=='string'||!name.trim()||name.length>200||typeof active!=='boolean')throw bad('Nombre y estado obligatorios.');
+    const result=db.prepare("UPDATE users SET name=?,active=? WHERE id=? AND role='abogado'").run(name.trim(),active?1:0,req.params.id);
+    if(!result.changes)throw new HttpError(404,'Abogado no encontrado.');
+    if(!active)revoke(req.params.id);
+    audit(db,req.user,'editar_abogado','users',req.params.id,{name,active});res.json({ok:true});
+  });
+  api.post('/lawyers/:id/reset-password',needAdmin,(req,res)=>{
+    const {password}=req.body||{};
+    if(typeof password!=='string'||password.length<8||password.length>256)throw bad('Contraseña temporal de 8 a 256 caracteres.');
+    if(!db.prepare("UPDATE users SET password_hash=?,must_change=1 WHERE id=? AND role='abogado'").run(hashPassword(password),req.params.id).changes)throw new HttpError(404,'Abogado no encontrado.');
+    revoke(req.params.id);audit(db,req.user,'restablecer_contrasena','users',req.params.id);res.json({ok:true});
+  });
   api.get('/branding', (req, res) => {
     const s = getSettings(db);
     res.json({ festival_name: s.festival_name, event_image: s.event_image || '/voces-esperanza.jpg', event_color: s.event_color || '#6949bb' });
@@ -89,6 +161,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     db.transaction(() => {
       db.prepare('UPDATE users SET password_hash=?,must_change=0 WHERE id=?').run(hashPassword(next),u.id);
       db.prepare('DELETE FROM recovery_codes WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM email_recovery WHERE user_id=?').run(u.id);
       audit(db,null,'recuperar_contrasena','users',u.id);
     })();
     revoke(u.id); recoveryAttempts.delete(key); res.json({ok:true});
@@ -158,6 +231,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     if (String(next || '').length < 8) throw bad('La nueva contraseña debe tener al menos 8 caracteres.');
     if (next === current) throw bad('La nueva contraseña debe ser distinta de la actual.');
     db.prepare('UPDATE users SET password_hash=?, must_change=0 WHERE id=?').run(hashPassword(next), u.id);
+    db.prepare('DELETE FROM email_recovery WHERE user_id=?').run(u.id);
     revoke(u.id, req.sid);
     audit(db, req.user, 'cambiar_contrasena', 'users', u.id);
     res.json({ ok: true });
@@ -181,7 +255,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     res.json({ addresses: lanAddresses(), port, dataDir });
   });
 
-  api.get('/admin/dashboard', needAdmin, (req, res) => {
+  api.get('/admin/dashboard', needObserver, (req, res) => {
     const one = (sql, ...p) => db.prepare(sql).get(...p).n;
     res.json({
       participants: one("SELECT COUNT(*) n FROM participants"),
@@ -269,7 +343,7 @@ function createApp({ db, dataDir, port, backupDir }) {
       song, musical_genre, modality, artist: String(b.artist || '').trim() || null, category_id, status, turn
     };
   }
-  api.get('/participants', needAdmin, (req, res) => {
+  api.get('/participants', needObserver, (req, res) => {
     res.json(db.prepare(`SELECT p.*, c.name AS category_name,
       (SELECT COUNT(*) FROM evaluations e WHERE e.participant_id=p.id) AS evaluations
       FROM participants p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.code`).all());
@@ -350,7 +424,7 @@ function createApp({ db, dataDir, port, backupDir }) {
       ins.run(userId, id);
     }
   }
-  api.get('/jurors', needAdmin, (req, res) => res.json(jurorList()));
+  api.get('/jurors', needObserver, (req, res) => res.json(jurorList()));
   api.post('/jurors', needAdmin, (req, res) => {
     const b = req.body || {};
     const username = String(b.username || '').trim(), name = String(b.name || '').trim(), password = String(b.password || '');
@@ -530,9 +604,9 @@ function createApp({ db, dataDir, port, backupDir }) {
     const rows = consolidate(participants, evals, criteria, { consolidation: round.score_scale === 10 ? 'promedio' : settings.consolidation, tie_break: settings.tie_break, expected });
     return { round, settings: {...settings, consolidation: round.score_scale === 10 ? 'promedio' : settings.consolidation}, criteria, rows };
   }
-  api.get('/results', needAdmin, (req, res) => res.json(loadResults(Number(req.query.round))));
+  api.get('/results', needObserver, (req, res) => res.json(loadResults(Number(req.query.round))));
 
-  api.get('/progress', needAdmin, (req, res) => {
+  api.get('/progress', needObserver, (req, res) => {
     const round = getRound(Number(req.query.round));
     const jurors = db.prepare("SELECT id,name FROM users WHERE role='jurado' AND active=1 ORDER BY name").all();
     const out = jurors.map(j => {
@@ -600,9 +674,15 @@ function createApp({ db, dataDir, port, backupDir }) {
     })();
     res.json(getSettings(db));
   });
-  api.get('/audit', needAdmin, (req, res) => {
+  api.get('/audit', needObserver, (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 200, 1000);
-    res.json(db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit));
+    res.json(db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit).map(r=>req.user.role==='abogado'?{...r,detail:null}:r));
+  });
+  api.get('/observer/evaluations', needObserver, (req,res)=>{
+    const round=getRound(Number(req.query.round));
+    const rows=db.prepare(`SELECT e.id,e.total,e.total_max,e.updated_at,p.code,p.full_name participant,u.name juror FROM evaluations e JOIN participants p ON p.id=e.participant_id JOIN users u ON u.id=e.juror_id WHERE e.round_id=? ORDER BY e.updated_at DESC`).all(round.id);
+    const scores=db.prepare('SELECT criterion_id,points FROM evaluation_scores WHERE evaluation_id=?');
+    res.json({round,criteria:criteriaForRound(round.id),rows:rows.map(e=>({...e,scores:Object.fromEntries(scores.all(e.id).map(s=>[s.criterion_id,s.points]))}))});
   });
   api.post('/backup', needAdmin, async (req, res) => {
     const file = await backupTo(db, backupDir);

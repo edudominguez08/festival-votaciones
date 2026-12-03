@@ -1,9 +1,9 @@
 {
   "name": "festival-votaciones",
-  "version": "0.2.0",
-  "description": "Aplicación de votación para jurados - Festival de Canto para Personas con Procesos Oncológicos",
+  "version": "0.3.0",
+  "description": "Sistema de evaluación y fiscalización - Festival Voces de Esperanza",
   "main": "electron/main.js",
-  "author": "Festival de Canto Oncológico",
+  "author": "Festival Voces de Esperanza",
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
@@ -21,7 +21,7 @@
   "build": {
     "appId": "cr.festival.votaciones",
     "productName": "Festival Votaciones",
-    "npmRebuild": false,
+    "npmRebuild": true,
     "files": [
       "electron/**",
       "server/**",

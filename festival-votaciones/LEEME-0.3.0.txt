@@ -1,0 +1,7 @@
+FESTIVAL VOCES DE ESPERANZA 0.3.0
+Antes de actualizar: cierre la aplicación y respalde la carpeta datos de AppData.
+Ejecute npm ci, npm test, npm start. Para compilar: cierre Electron, npm run dist.
+Abogados: el administrador crea cuentas en Abogados. El abogado usa el modo cliente (jurado) o navegador, nunca el equipo principal ni una cuenta Windows con acceso a la base de datos.
+Correo: configure en el equipo principal las variables de entorno de usuario Windows FESTIVAL_SMTP_USER (Gmail emisor), FESTIVAL_SMTP_PASSWORD (contraseña de aplicación Gmail), FESTIVAL_RECOVERY_EMAIL (destinatario de recuperación autorizado). Reinicie la aplicación. No comparta estas credenciales ni las suba al repositorio. Ajustes muestra si existen las variables, no verifica entrega. Use Gmail con verificación en dos pasos y contraseña de aplicación si la política de la cuenta lo permite. La recuperación requiere Internet; el resto opera en LAN. Mantenga un código de emergencia fuera del equipo.
+La rúbrica nueva es para rondas nuevas; las anteriores conservan criterios y notas. Los pesos y edades deben ser aprobados por la organización.
+No publique el puerto 3737 en Internet; use una red privada confiable. El HTTP local no cifra tráfico. Los permisos de la aplicación no sustituyen permisos de Windows ni cifrado de disco.

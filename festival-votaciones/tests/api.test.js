@@ -219,3 +219,31 @@ test('rúbrica ponderada: escala 1 a 10 y validación de límites', () => {
   assert.throws(()=>scoreEvaluation(crit,{1:0,2:8}),/entre 1 y 10/);
   assert.throws(()=>scoreEvaluation(crit,{1:11,2:8}),/entre 1 y 10/);
 });
+
+
+test('abogado: consulta sin votos, cambios, credenciales ni respaldos',async()=>{
+  const admin=client(), lawyer=client();
+  assert.equal((await admin.post('/api/login',{username:'admin',password:'Admin-New-1234'})).status,200);
+  const created=await admin.post('/api/lawyers',{username:'fiscal1',name:'Fiscal de prueba',password:'Temporal-1234'});
+  assert.equal(created.status,200);
+  assert.equal((await lawyer.post('/api/login',{username:'fiscal1',password:'Temporal-1234'})).status,200);
+  assert.equal((await lawyer.get('/api/participants')).status,403);
+  assert.equal((await lawyer.post('/api/password',{current:'Temporal-1234',next:'Fiscal-12345'})).status,200);
+  for(const url of ['/api/admin/dashboard','/api/participants','/api/jurors','/api/criteria','/api/rounds','/api/audit']){
+    const res=await lawyer.get(url);assert.equal(res.status,200,url);assert.ok(!JSON.stringify(res.body).includes('password_hash'));
+  }
+  const rounds=(await lawyer.get('/api/rounds')).body;
+  assert.equal((await lawyer.get('/api/observer/evaluations?round='+rounds[0].id)).status,200);
+  for(const url of ['/api/categories','/api/backup','/api/lawyers','/api/recovery-code'])assert.equal((await lawyer.post(url,{})).status,403,url);
+  assert.equal((await lawyer.put('/api/jury/evaluation',{})).status,403);
+  assert.equal((await lawyer.get('/api/settings')).status,403);
+  assert.equal((await lawyer.get('/api/admin/info')).status,403);
+  assert.equal((await lawyer.get('/api/results/export?round='+rounds[0].id)).status,403);
+  assert.equal((await admin.put('/api/lawyers/'+created.body.id,{name:'Fiscal',active:false})).status,200);
+  assert.equal((await lawyer.get('/api/me')).status,401);
+});
+test('recuperación correo: código inválido y configuración restringida',async()=>{
+  const anon=client();
+  assert.equal((await anon.get('/api/recovery-status')).status,401);
+  assert.equal((await anon.post('/api/recover-email/confirm',{username:'admin',code:'00000000',next:'Otra-12345'})).status,400);
+});
