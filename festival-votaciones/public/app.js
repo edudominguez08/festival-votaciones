@@ -419,12 +419,12 @@
   // ================= ADMIN: rúbrica =================
   async function viewRubrica() {
     const [crit, d] = await Promise.all([GET('/api/criteria'), GET('/api/admin/dashboard')]);
-    const locked = d.evaluations > 0;
-    let rows = crit.map(c => ({ name: c.name, max: c.max_points }));
+    const locked = d.rounds.some(r=>r.status==='abierta');
+    let rows = crit.map(c => ({ name: c.name, max: c.weight }));
     const sync = () => { $$('[data-crit]').forEach((tr, i) => { rows[i] = { name: $('.cn', tr).value, max: $('.cm', tr).value }; }); };
     const total = () => rows.reduce((a, r) => a + (Number(r.max) || 0), 0);
     const draw = () => {
-      $('#crit').innerHTML = html`<div class="table-wrap"><table><thead><tr><th>#</th><th>Criterio</th><th class="num">Puntos máximos</th><th></th></tr></thead><tbody>
+      $('#crit').innerHTML = html`<div class="table-wrap"><table><thead><tr><th>#</th><th>Criterio</th><th class="num">Ponderación (%)</th><th></th></tr></thead><tbody>
       ${rows.map((r, i) => html`<tr data-crit><td>${i + 1}</td><td><input class="cn" aria-label="Nombre del criterio ${i + 1}" value="${r.name}" ${locked ? raw('disabled') : ''}></td>
         <td class="num"><input class="cm" aria-label="Máximo del criterio ${i + 1}" type="number" min="0.5" step="0.5" value="${r.max}" style="width:7rem;text-align:right" ${locked ? raw('disabled') : ''}></td>
         <td class="actions" style="justify-content:flex-end">${locked ? '' : html`<button class="btn small secondary" data-act="cr-up" data-i="${i}" aria-label="Subir">↑</button><button class="btn small secondary" data-act="cr-down" data-i="${i}" aria-label="Bajar">↓</button><button class="btn small danger" data-act="cr-del" data-i="${i}" aria-label="Quitar">✕</button>`}</td></tr>`)}
@@ -433,14 +433,14 @@
     };
     main().innerHTML = html`${pageHead('Rúbrica de calificación', locked ? '' : html`<button class="btn secondary" data-act="cr-add">Agregar criterio</button><button class="btn" data-act="cr-save">Guardar rúbrica</button>`)}
       <div class="notice">La rúbrica precargada es el <b>ejemplo ilustrativo</b> del documento de requerimientos (sección 6) y <b>no está aprobada</b>. Ajústela a lo que decida la organización antes de iniciar la evaluación.</div>
-      ${locked ? html`<div class="notice err">Ya hay evaluaciones registradas: la rúbrica quedó bloqueada para no alterar resultados (RF‑43).</div>` : ''}
-      <div id="crit"></div><p class="small muted">La nota de cada jurado es la suma de sus puntos por criterio; el máximo de cada criterio actúa como su ponderación.</p>`.s;
+      ${locked ? html`<div class="notice err">Hay rondas abiertas. Cierre las rondas antes de editar la rúbrica de futuras rondas.</div>` : ''}
+      <div id="crit"></div><p class="small muted">Cada criterio se califica del 1 al 10. Las ponderaciones deben sumar 100%. Los cambios se aplican solo a nuevas rondas.</p>`.s;
     draw();
     actions['cr-add'] = () => { sync(); rows.push({ name: '', max: 10 }); draw(); };
     actions['cr-del'] = el => { sync(); rows.splice(Number(el.dataset.i), 1); draw(); };
     actions['cr-up'] = el => { sync(); const i = Number(el.dataset.i); if (i > 0) { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); } };
     actions['cr-down'] = el => { sync(); const i = Number(el.dataset.i); if (i < rows.length - 1) { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; draw(); } };
-    actions['cr-save'] = async () => { sync(); await PUT('/api/criteria', { criteria: rows.map(r => ({ name: r.name, max_points: Number(r.max) })) }); toast('Rúbrica guardada.', 'ok'); viewRubrica(); };
+    actions['cr-save'] = async () => { sync(); await PUT('/api/criteria', { criteria: rows.map(r => ({ name: r.name, weight: Number(r.max) })) }); toast('Rúbrica guardada.', 'ok'); viewRubrica(); };
   }
 
   // ================= ADMIN: rondas =================
@@ -494,7 +494,7 @@
     for (const r of rows) { const k = r.category_name || '(sin categoría)'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     for (const l of groups.values()) l.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.code.localeCompare(b.code));
     const anyTie = rows.some(r => r.tied);
-    return html`<p class="muted">Fórmula: <b>${settings.consolidation === 'suma' ? 'suma de jurados' : 'promedio de jurados'}</b> · Desempate: <b>${settings.tie_break === 'criterios' ? 'por criterios, en orden de la rúbrica' : 'ninguno (se marca el empate)'}</b> · <i>pendientes de aprobación oficial</i>. ${round.status === 'abierta' ? 'Se actualiza cada 10 s.' : ''}</p>
+    return html`<p class="muted">Escala: ${round.score_scale === 10 ? '1–10' : 'histórica'} · Fórmula: <b>${settings.consolidation === 'suma' ? 'suma de jurados' : 'promedio de jurados'}</b> · Desempate: <b>${settings.tie_break === 'criterios' ? 'por criterios, en orden de la rúbrica' : 'ninguno (se marca el empate)'}</b> · <i>pendientes de aprobación oficial</i>. ${round.status === 'abierta' ? 'Se actualiza cada 10 s.' : ''}</p>
       ${anyTie ? html`<div class="notice">Hay empates sin resolver. Defina el criterio de desempate aprobado en <a href="#/ajustes">Ajustes</a>.</div>` : ''}
       <div class="card"><h2>Avance de los jurados</h2>${!prog.jurors.length ? html`<p class="muted">No hay jurados activos.</p>` : prog.jurors.map(j => {
       const pct = j.assigned ? Math.round(100 * j.done / j.assigned) : 0;
@@ -519,7 +519,7 @@
     main().innerHTML = html`${pageHead('Acta de resultados', html`<a class="btn secondary" href="#/resultados/${id}">Volver</a><button class="btn" data-act="print">Imprimir / Guardar PDF</button>`)}
       ${round.status !== 'cerrada' ? html`<div class="notice no-print">La ronda aún no está cerrada: este documento es <b>provisional</b>.</div>` : ''}
       <div class="acta"><h1>${settings.festival_name}</h1><h2 style="text-align:center">Acta de resultados — ${round.name}</h2>
-      <p style="text-align:center" class="muted">Fecha de emisión: ${new Date().toLocaleString('es-CR')} · Estado de la ronda: ${ROUND_LABEL[round.status]}<br>Fórmula: ${settings.consolidation === 'suma' ? 'suma' : 'promedio'} de las calificaciones de los jurados</p>
+      <p style="text-align:center" class="muted">Fecha de emisión: ${new Date().toLocaleString('es-CR')} · Estado de la ronda: ${ROUND_LABEL[round.status]}<br>Escala: ${round.score_scale === 10 ? '1–10' : 'histórica'} · Fórmula: ${settings.consolidation === 'suma' ? 'suma' : 'promedio'} de las calificaciones de los jurados</p>
       ${[...groups].map(([cat, list]) => html`<h3>${cat}</h3><div class="table-wrap"><table><thead><tr><th class="num">Pos.</th><th>Código</th><th>Participante</th><th>Canción</th><th class="num">Puntaje final</th></tr></thead><tbody>
         ${list.map(r => html`<tr><td class="num">${r.rank ?? '—'}</td><td>${r.code}</td><td>${r.display_name}</td><td>${r.song}</td><td class="num"><b>${fmt(r.final)}</b>${r.tied ? ' (empate)' : ''}</td></tr>`)}</tbody></table></div>`)}
       <div class="sign">${jurors.filter(j => j.active).map(j => html`<div>${j.name}<br><span class="small">Jurado</span></div>`)}<div>Coordinación del festival</div></div></div>`.s;
@@ -640,39 +640,42 @@
   actions.jopen = el => { location.hash = `#/evaluar/${jurorState.round}/${el.dataset.id}`; };
 
   async function viewEvaluar(roundId, participantId) {
-    const [crit, data, existing] = await Promise.all([GET('/api/criteria'), GET('/api/jury/participants?round=' + roundId), GET(`/api/jury/evaluation?round=${roundId}&participant=${participantId}`)]);
+    const [crit, data, existing] = await Promise.all([GET('/api/criteria?round=' + roundId), GET('/api/jury/participants?round=' + roundId), GET(`/api/jury/evaluation?round=${roundId}&participant=${participantId}`)]);
     const p = data.participants.find(x => x.id === participantId);
     if (!p) { toast('Ese participante no está disponible.', 'err'); location.hash = '#/jurado'; return; }
     const queued = myQ().find(x => x.round_id === roundId && x.participant_id === participantId);
     const prev = queued ? { scores: queued.scores, comments: queued.comments } : existing;
     const open = data.round.status === 'abierta';
-    const totalMax = crit.reduce((a, c) => a + c.max_points, 0);
+    const weighted = data.round.score_scale === 10;
+    const min = weighted ? 1 : 0;
+    const totalMax = weighted ? 10 : crit.reduce((a,c)=>a+c.max_points,0);
+    const calc = values => crit.reduce((a,c)=>a+(Number(values[c.id])||0)*(weighted?c.weight/100:1),0);
     const val = c => prev && prev.scores && prev.scores[c.id] != null ? prev.scores[c.id] : '';
     main().innerHTML = html`<p><a href="#/jurado">← Volver a la lista</a></p>
       <div class="eval-head"><div class="meta">${p.code} · ${p.category_name}${p.turn ? ' · Turno ' + p.turn : ''}</div><h1>${p.display_name}</h1><div class="meta">♪ ${p.song || 'Por definir'}${p.artist ? ' — ' + p.artist : ''}${p.musical_genre ? ' · '+p.musical_genre : ''}</div></div>
       ${!open ? html`<div class="notice err">Esta ronda está cerrada: solo puede consultar su calificación.</div>` : ''}
       ${existing ? html`<div class="notice info">Ya calificó a este participante (${fmt(existing.total)} / ${fmt(existing.total_max)}). Puede corregirla mientras la ronda esté abierta.</div>` : ''}
       <form id="evalform" data-form="eval-save" novalidate>${crit.map(c => html`<div class="crit" data-cid="${c.id}">
-        <div><div class="cname">${c.name}</div><div class="cmax">de 0 a ${c.max_points} puntos</div></div>
+        <div><div class="cname">${c.name}</div><div class="cmax">de ${min} a ${c.max_points} puntos ${weighted ? '· Peso '+c.weight+'%' : ''}</div></div>
         <div class="cin"><button type="button" class="step" data-act="step" data-d="-1" aria-label="Restar un punto a ${c.name}" ${open ? '' : raw('disabled')}>−</button>
-          <input type="number" inputmode="decimal" min="0" max="${c.max_points}" step="0.5" value="${val(c)}" placeholder="0" aria-label="Puntos de ${c.name}" data-max="${c.max_points}" ${open ? '' : raw('disabled')}>
+          <input type="number" inputmode="decimal" min="${min}" max="${c.max_points}" step="0.5" value="${val(c)}" placeholder="0" aria-label="Puntos de ${c.name}" data-max="${c.max_points}" ${open ? '' : raw('disabled')}>
           <button type="button" class="step" data-act="step" data-d="1" aria-label="Sumar un punto a ${c.name}" ${open ? '' : raw('disabled')}>+</button></div>
-        <input type="range" min="0" max="${c.max_points}" step="0.5" value="${val(c) === '' ? 0 : val(c)}" aria-hidden="true" tabindex="-1" ${open ? '' : raw('disabled')}></div>`)}
+        <input type="range" min="${min}" max="${c.max_points}" step="0.5" value="${val(c) === '' ? min : val(c)}" aria-hidden="true" tabindex="-1" ${open ? '' : raw('disabled')}></div>`)}
       <div class="field"><label for="cm">Comentario (opcional, solo lo ve la organización)</label><textarea id="cm" rows="2" maxlength="1000" ${open ? '' : raw('disabled')}>${(prev && prev.comments) || ''}</textarea></div>
       <p class="notice err" id="everr" hidden></p>
       <div class="total-bar"><div class="tot"><small class="total-label">PUNTAJE TOTAL</small><span id="tot">0</span> <small>/ ${fmt(totalMax)}</small></div>
         ${open ? html`<button type="submit" class="btn secondary big" data-next="0">Guardar</button><button type="submit" class="btn big" data-next="1">Guardar y siguiente</button>` : ''}</div></form>`.s;
     const form = $('#evalform');
-    const recalc = () => { let t = 0; $$('.crit', form).forEach(r => { const v = parseFloat($('input[type=number]', r).value); if (Number.isFinite(v)) t += v; }); $('#tot').textContent = fmt(t); };
+    const recalc = () => { let t = 0; $$('.crit', form).forEach(r => { const v = parseFloat($('input[type=number]', r).value); if (Number.isFinite(v)) t += v * (weighted ? crit.find(c=>c.id===Number(r.dataset.cid)).weight/100 : 1); }); $('#tot').textContent = fmt(t); };
     form.addEventListener('input', e => {
       const row = e.target.closest('.crit'); if (!row) return;
       const num = $('input[type=number]', row), rng = $('input[type=range]', row);
-      if (e.target === rng) num.value = rng.value; else rng.value = num.value === '' ? 0 : num.value;
+      if (e.target === rng) num.value = rng.value; else rng.value = num.value === '' ? min : num.value;
       recalc();
     });
     actions.step = el => {
       const row = el.closest('.crit'), num = $('input[type=number]', row), max = Number(num.dataset.max);
-      const cur = parseFloat(num.value) || 0; num.value = Math.min(max, Math.max(0, cur + Number(el.dataset.d)));
+      const cur = parseFloat(num.value) || 0; num.value = Math.min(max, Math.max(min, cur + Number(el.dataset.d)));
       num.dispatchEvent(new Event('input', { bubbles: true }));
     };
     let nextFlag = false;
@@ -684,11 +687,11 @@
         const input = $(`.crit[data-cid="${c.id}"] input[type=number]`, form);
         const v = input.value.trim() === '' ? NaN : Number(input.value);
         if (!Number.isFinite(v)) { err.textContent = `Falta el puntaje de «${c.name}».`; err.hidden = false; input.focus(); return; }
-        if (v < 0 || v > c.max_points) { err.textContent = `«${c.name}» debe estar entre 0 y ${c.max_points}.`; err.hidden = false; input.focus(); return; }
+        if (v < min || v > c.max_points) { err.textContent = `«${c.name}» debe estar entre ${min} y ${c.max_points}.`; err.hidden = false; input.focus(); return; }
         if (Math.round(v * 2) / 2 !== v) { err.textContent = `«${c.name}» solo admite enteros o medios puntos.`; err.hidden = false; input.focus(); return; }
         scores[c.id] = v;
       }
-      if (!await ask({title:'Confirmar evaluación',message:`${p.display_name}: ${fmt(Object.values(scores).reduce((a,b)=>a+b,0))} / ${fmt(totalMax)} puntos. ¿Guardar esta calificación?`,confirm:'Confirmar'})) return;
+      if (!await ask({title:'Confirmar evaluación',message:`${p.display_name}: ${fmt(calc(scores))} / ${fmt(totalMax)} puntos. ¿Guardar esta calificación?`,confirm:'Confirmar'})) return;
       const payload = { round_id: roundId, participant_id: participantId, scores, comments: $('#cm').value };
       let saved = false, offline = false;
       try { await PUT('/api/jury/evaluation', payload); saved = true; toast('Calificación guardada.', 'ok'); }

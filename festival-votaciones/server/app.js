@@ -167,8 +167,10 @@ function createApp({ db, dataDir, port, backupDir }) {
   api.get('/categories', needUser, (req, res) => {
     res.json(db.prepare('SELECT * FROM categories ORDER BY name').all());
   });
+  const criteriaForRound = id => db.prepare('SELECT c.id,c.name,c.max_points,c.position,c.weight FROM criteria c JOIN round_criteria rc ON rc.criterion_id=c.id WHERE rc.round_id=? ORDER BY c.position,c.id').all(id);
   api.get('/criteria', needUser, (req, res) => {
-    res.json(db.prepare('SELECT id,name,max_points,position FROM criteria WHERE active=1 ORDER BY position,id').all());
+    if (req.query.round) return res.json(criteriaForRound(Number(req.query.round)));
+    res.json(db.prepare('SELECT id,name,max_points,position,weight FROM criteria WHERE active=1 ORDER BY position,id').all());
   });
   api.get('/rounds', needUser, (req, res) => {
     res.json(db.prepare('SELECT * FROM rounds ORDER BY id').all());
@@ -392,17 +394,18 @@ function createApp({ db, dataDir, port, backupDir }) {
   api.put('/criteria', needAdmin, (req, res) => {
     const list = Array.isArray((req.body || {}).criteria) ? req.body.criteria : [];
     if (!list.length) throw bad('La rúbrica necesita al menos un criterio.');
-    if (db.prepare('SELECT COUNT(*) n FROM evaluations').get().n) throw conflict('Ya hay evaluaciones registradas: la rúbrica no se puede modificar (RF-43).');
+    if (db.prepare("SELECT COUNT(*) n FROM rounds WHERE status='abierta'").get().n) throw conflict('Cierre las rondas abiertas antes de modificar la rúbrica para futuras rondas.');
     const clean = list.map((c, i) => {
-      const name = String(c.name || '').trim(); const max = Number(c.max_points);
+      const name = String(c.name || '').trim(); const max = Number(c.weight);
       if (!name) throw bad(`El criterio ${i + 1} no tiene nombre.`);
-      if (!Number.isFinite(max) || max <= 0 || max > 1000) throw bad(`El máximo de «${name}» no es válido.`);
+      if (!Number.isFinite(max) || max <= 0 || max > 100) throw bad(`El máximo de «${name}» no es válido.`);
       return { name, max };
     });
+    if (Math.abs(clean.reduce((a,c)=>a+c.max,0)-100)>1e-8) throw bad('Las ponderaciones deben sumar 100%.');
     db.transaction(() => {
-      db.prepare('DELETE FROM criteria').run();
-      const ins = db.prepare('INSERT INTO criteria(name,max_points,position) VALUES (?,?,?)');
-      clean.forEach((c, i) => ins.run(c.name, c.max, i));
+      db.prepare('UPDATE criteria SET active=0 WHERE active=1').run();
+      const ins = db.prepare('INSERT INTO criteria(name,max_points,position,weight) VALUES (?,10,?,?)');
+      clean.forEach((c, i) => ins.run(c.name, i, c.max));
       audit(db, req.user, 'configurar_rubrica', 'criteria', null, clean);
     })();
     res.json({ ok: true });
@@ -413,7 +416,11 @@ function createApp({ db, dataDir, port, backupDir }) {
     const name = String((req.body || {}).name || '').trim();
     if (!name) throw bad('El nombre de la ronda es obligatorio.');
     try {
-      const r = db.prepare('INSERT INTO rounds(name) VALUES (?)').run(name);
+      const r = db.transaction(() => {
+        const created=db.prepare('INSERT INTO rounds(name,score_scale) VALUES (?,10)').run(name);
+        db.prepare('INSERT INTO round_criteria SELECT ?,id FROM criteria WHERE active=1').run(created.lastInsertRowid);
+        return created;
+      })();
       audit(db, req.user, 'crear', 'rounds', r.lastInsertRowid, { name });
       res.json({ id: r.lastInsertRowid });
     } catch (e) { if (/UNIQUE/.test(e.message)) throw conflict('Ya existe una ronda con ese nombre.'); throw e; }
@@ -482,7 +489,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     const part = db.prepare(`SELECT p.* FROM participants p JOIN jury_categories jc ON jc.category_id=p.category_id AND jc.user_id=?
       WHERE p.id=? AND p.status='aprobado'`).get(req.user.id, b.participant_id);
     if (!part) throw forbidden('Ese participante no está disponible para usted.');
-    const criteria = db.prepare('SELECT id,name,max_points FROM criteria WHERE active=1 ORDER BY position,id').all();
+    const criteria = criteriaForRound(round.id);
     let sc;
     try { sc = scoreEvaluation(criteria, b.scores); } catch (e) { throw bad(e.message); }
     const comments = String(b.comments || '').trim().slice(0, 1000) || null;
@@ -510,7 +517,7 @@ function createApp({ db, dataDir, port, backupDir }) {
   function loadResults(roundId) {
     const round = getRound(roundId);
     const settings = getSettings(db);
-    const criteria = db.prepare('SELECT id,name,max_points FROM criteria WHERE active=1 ORDER BY position,id').all();
+    const criteria = criteriaForRound(round.id);
     const participants = db.prepare(`SELECT p.id,p.code,p.full_name AS display_name,p.full_name,p.song,p.artist,p.category_id,c.name AS category_name
       FROM participants p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='aprobado' ORDER BY p.code`).all();
     const evRows = db.prepare('SELECT id,participant_id,juror_id,total FROM evaluations WHERE round_id=?').all(round.id);
@@ -520,8 +527,8 @@ function createApp({ db, dataDir, port, backupDir }) {
     const evals = evRows.map(e => ({ ...e, scores: byEval.get(e.id) || {} }));
     const expected = {};
     for (const r of db.prepare(`SELECT jc.category_id, COUNT(*) n FROM jury_categories jc JOIN users u ON u.id=jc.user_id AND u.active=1 GROUP BY jc.category_id`).all()) expected[r.category_id] = r.n;
-    const rows = consolidate(participants, evals, criteria, { consolidation: settings.consolidation, tie_break: settings.tie_break, expected });
-    return { round, settings, criteria, rows };
+    const rows = consolidate(participants, evals, criteria, { consolidation: round.score_scale === 10 ? 'promedio' : settings.consolidation, tie_break: settings.tie_break, expected });
+    return { round, settings: {...settings, consolidation: round.score_scale === 10 ? 'promedio' : settings.consolidation}, criteria, rows };
   }
   api.get('/results', needAdmin, (req, res) => res.json(loadResults(Number(req.query.round))));
 
@@ -544,7 +551,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     ws.addRow([settings.festival_name]).font = { bold: true, size: 14 };
     ws.addRow([`Ronda: ${round.name} (${round.status})   ·   Fórmula: ${settings.consolidation}   ·   Generado: ${new Date().toLocaleString('es-CR')}`]);
     ws.addRow([]);
-    const head = ['Categoría', 'Posición', 'Código', 'Participante', 'Canción', 'Evaluaciones', 'Esperadas', 'Puntaje final', ...criteria.map(c => `${c.name} (prom./${c.max_points})`), 'Empate'];
+    const head = ['Categoría', 'Posición', 'Código', 'Participante', 'Canción', 'Evaluaciones', 'Esperadas', `Puntaje final (${round.score_scale === 10 ? '/10' : 'escala histórica'})`, ...criteria.map(c => `${c.name} (prom./${c.max_points})`), 'Empate'];
     const hr = ws.addRow(head); hr.font = { bold: true };
     hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9E2F5' } }; });
     const sorted = [...rows].sort((a, b) => (a.category_name || '').localeCompare(b.category_name || '') || (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.code.localeCompare(b.code));

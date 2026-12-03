@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA_V1 = `
 CREATE TABLE users (
@@ -186,6 +186,22 @@ function migrate(db) {
     db.transaction(() => {
       db.exec('ALTER TABLE participants ADD COLUMN musical_genre TEXT; ALTER TABLE participants ADD COLUMN modality TEXT;');
       db.pragma('user_version = 3');
+    })();
+  }
+  if (db.pragma('user_version', { simple: true }) < 4) {
+    db.transaction(() => {
+      db.exec(`ALTER TABLE criteria ADD COLUMN weight REAL;
+        ALTER TABLE rounds ADD COLUMN score_scale INTEGER NOT NULL DEFAULT 100;
+        CREATE TABLE round_criteria (
+          round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
+          criterion_id INTEGER NOT NULL REFERENCES criteria(id),
+          PRIMARY KEY(round_id,criterion_id)
+        );
+        INSERT INTO round_criteria SELECT r.id,c.id FROM rounds r CROSS JOIN criteria c WHERE c.active=1;
+        UPDATE criteria SET active=0 WHERE active=1;`);
+      const ins=db.prepare('INSERT INTO criteria(name,max_points,position,weight) VALUES (?,10,?,?)');
+      EXAMPLE_RUBRIC.forEach(([name,weight],i)=>ins.run(name,i,weight));
+      db.pragma('user_version = 4');
     })();
   }
 }

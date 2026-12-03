@@ -75,16 +75,19 @@ function consolidate(participants, evals, criteria, opts) {
 function scoreEvaluation(criteria, input) {
   const scores = {};
   let total = 0, totalMax = 0;
+  const weighted = criteria.length > 0 && criteria.every(c => c.weight != null);
+  if (weighted && Math.abs(criteria.reduce((a,c)=>a+Number(c.weight),0)-100)>1e-8) throw new Error('La ponderación debe sumar 100%.');
   for (const c of criteria) {
     const raw = input ? input[c.id] : undefined;
     if (raw === undefined || raw === null || raw === '') throw new Error(`Falta el puntaje de «${c.name}».`);
     const v = Number(raw);
     if (!Number.isFinite(v)) throw new Error(`El puntaje de «${c.name}» no es un número válido.`);
-    if (v < 0 || v > c.max_points) throw new Error(`El puntaje de «${c.name}» debe estar entre 0 y ${c.max_points}.`);
+    const min = weighted ? 1 : 0;
+    if (v < min || v > c.max_points) throw new Error(`El puntaje de «${c.name}» debe estar entre ${min} y ${c.max_points}.`);
     if (Math.round(v * 2) / 2 !== v) throw new Error(`El puntaje de «${c.name}» solo admite enteros o medios puntos (ej. 7 o 7.5).`);
-    scores[c.id] = v; total += v; totalMax += c.max_points;
+    scores[c.id] = v; total += weighted ? v * c.weight / 100 : v; totalMax += weighted ? c.weight / 10 : c.max_points;
   }
-  return { scores, total: round2(total), totalMax };
+  return { scores, total: round2(total), totalMax: round2(totalMax) };
 }
 
 module.exports = { consolidate, scoreEvaluation, round2 };

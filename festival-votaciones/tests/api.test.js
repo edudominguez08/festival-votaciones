@@ -120,28 +120,28 @@ test('flujo completo: admin prepara, jurados votan, resultados y cierre', async 
   assert.equal((await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: over })).status, 400);
 
   // Evaluar: la segunda vez actualiza, no duplica (RF-29)
-  const s1 = Object.fromEntries(crit.map((c, i) => [c.id, [24, 20, 17, 12, 8][i]]));
+  const s1 = Object.fromEntries(crit.map((c, i) => [c.id, [9, 8, 10, 9, 10][i]]));
   r = await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: s1, comments: 'Bien' });
-  assert.equal(r.body.total, 81);
+  assert.equal(r.body.total, 9.05);
   r = await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: full(30) });
   assert.equal(r.body.modified, true);
   assert.equal(srv.db.prepare('SELECT COUNT(*) n FROM evaluations').get().n, 1);
   assert.throws(() => srv.db.prepare('INSERT INTO evaluations(round_id,juror_id,participant_id,total,total_max) VALUES (?,?,?,?,?)').run(roundId, j1, pA.id, 1, 100), /UNIQUE/);
-  assert.equal((await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: s1 })).body.total, 81);
-  assert.equal((await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pB.id, scores: full(10) })).status, 200);
+  assert.equal((await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: s1 })).body.total, 9.05);
+  assert.equal((await a.put('/api/jury/evaluation', { round_id: roundId, participant_id: pB.id, scores: full(7) })).status, 200);
 
   // Jurado 2
   const b = client(); await b.post('/api/login', { username: 'jurado2', password: 'temporal123' });
   assert.equal((await b.post('/api/password', { current: 'temporal123', next: 'MiClave2-2026' })).status, 200);
   assert.equal((await b.get(`/api/jury/participants?round=${roundId}`)).body.participants.length, 3);
-  const s2 = Object.fromEntries(crit.map((c, i) => [c.id, [28, 22, 18, 14, 9][i]]));
+  const s2 = Object.fromEntries(crit.map((c, i) => [c.id, [10, 9, 9, 9, 9][i]]));
   await b.put('/api/jury/evaluation', { round_id: roundId, participant_id: pA.id, scores: s2 });           // 91
   await b.put('/api/jury/evaluation', { round_id: roundId, participant_id: pC.id, scores: full(5) });
 
   // Resultados: Ana = promedio (81 + 91)/2 = 86
   const res = (await admin.get(`/api/results?round=${roundId}`)).body;
   const ana = res.rows.find(x => x.id === pA.id);
-  assert.equal(ana.final, 86); assert.equal(ana.rank, 1); assert.equal(ana.complete, true);
+  assert.equal(ana.final, 9.18); assert.equal(ana.rank, 1); assert.equal(ana.complete, true);
   const beto = res.rows.find(x => x.id === pB.id);
   assert.equal(beto.complete, false);                                 // falta el jurado 2
   assert.ok(res.rows.every(x => x.id !== pD.id));                     // pendiente no aparece
@@ -210,4 +210,12 @@ test('categorías del festival y datos artísticos opcionales', async () => {
   const row=(await admin.get('/api/participants')).body.find(x=>x.id===p.body.id);
   assert.equal(row.musical_genre,'Bolero'); assert.equal(row.modality,'capela'); assert.equal(row.song,'');
   assert.equal((await admin.post('/api/participants',{full_name:'Prueba',modality:'pista'})).status,400);
+});
+
+
+test('rúbrica ponderada: escala 1 a 10 y validación de límites', () => {
+  const crit=[{id:1,name:'A',max_points:10,weight:60},{id:2,name:'B',max_points:10,weight:40}];
+  assert.deepEqual(scoreEvaluation(crit,{1:9,2:8}),{scores:{1:9,2:8},total:8.6,totalMax:10});
+  assert.throws(()=>scoreEvaluation(crit,{1:0,2:8}),/entre 1 y 10/);
+  assert.throws(()=>scoreEvaluation(crit,{1:11,2:8}),/entre 1 y 10/);
 });
