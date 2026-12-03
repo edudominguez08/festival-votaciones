@@ -17,7 +17,8 @@
   const fmt = n => n == null ? '—' : Number(n).toLocaleString('es-CR', { maximumFractionDigits: 2 });
   const STATUS_LABEL = { pendiente: 'Pendiente', en_correccion: 'En corrección', aprobado: 'Aprobado', rechazado: 'Rechazado' };
   const STATUS_CLASS = { pendiente: 'warn', en_correccion: 'warn', aprobado: 'ok', rechazado: 'err' };
-  const LEVEL_LABEL = { todos: 'Todos los niveles', principiante: 'Principiante', intermedio: 'Intermedio', profesional: 'Profesional' };
+  const LEVEL_LABEL = { todos: 'Todos los niveles', amateur: 'Amateur (Aficionado)', profesional: 'Profesional' };
+  const LEGACY_LEVEL = {principiante:'Principiante (anterior)',intermedio:'Intermedio (anterior)'};
   const ROUND_LABEL = { preparada: 'Preparada', abierta: 'Abierta', cerrada: 'Cerrada' };
   const ROUND_CLASS = { preparada: '', abierta: 'ok', cerrada: 'gold' };
 
@@ -230,11 +231,10 @@
   }
   actions.backup = async () => { const r = await POST('/api/backup'); toast('Respaldo creado: ' + r.file, 'ok'); };
   actions.demo = async () => {
-    if (!await ask({ title: 'Cargar datos de ejemplo', message: 'Se crearán 6 categorías, 8 participantes ficticios, 3 jurados (usuarios jurado1, jurado2, jurado3 con contraseña temporal «jurado1234») y una ronda abierta.', confirm: 'Cargar' })) return;
+    if (!await ask({ title: 'Cargar datos de ejemplo', message: 'Se crearán 8 categorías, 8 participantes ficticios, 3 jurados (usuarios jurado1, jurado2, jurado3 con contraseña temporal «jurado1234») y una ronda abierta.', confirm: 'Cargar' })) return;
     const cats = {};
-    for (const [n, min, max, lvl] of [['Principiante - Menor de edad',0,17,'principiante'],['Principiante - Mayor de edad',18,null,'principiante'],['Intermedio - Menor de edad',0,17,'intermedio'],['Intermedio - Mayor de edad',18,null,'intermedio'],['Profesional - Menor de edad',0,17,'profesional'],['Profesional - Mayor de edad',18,null,'profesional']]) {
-      cats[n] = (await POST('/api/categories', { name: n, min_age: min, max_age: max, level: lvl })).id;
-    }
+    await POST('/api/categories/festival-defaults');
+    for (const c of await GET('/api/categories')) if (c.active) cats[c.name]=c.id;
     const k = Object.keys(cats);
     const ppl = [['Camila Rojas', 'Cami', 'Color Esperanza', k[0]], ['Mateo Vargas', null, 'Volver a Empezar', k[0]], ['Sofía Jiménez', 'Sofi', 'Latidos', k[1]], ['Daniel Mora', null, 'Mi Fuerza', k[1]],
     ['Laura Campos', null, 'Gracias a la Vida', k[2]], ['Andrés Solano', 'Andy', 'Libre', k[2]], ['Marta Quesada', null, 'Resistiré', k[4]], ['Jorge Araya', null, 'Hoy', k[5]]];
@@ -273,27 +273,28 @@
   function drawParticipants() {
     const q = $('#fq').value.trim().toLowerCase(), st = $('#fs').value, c = $('#fc').value;
     const rows = P.list.filter(p => (!st || p.status === st) && (!c || String(p.category_id) === c) &&
-      (!q || [p.code, p.full_name, p.artistic_name, p.song].join(' ').toLowerCase().includes(q)));
+      (!q || [p.code, p.full_name, p.song, p.musical_genre].join(' ').toLowerCase().includes(q)));
     $('#plist').innerHTML = !rows.length ? html`<div class="card empty">No hay participantes que mostrar.</div>`.s :
       html`<div class="table-wrap"><table><thead><tr><th>Código</th><th>Participante</th><th>Canción</th><th>Categoría</th><th>Estado</th><th class="num">Turno</th><th></th></tr></thead><tbody>
-      ${rows.map(p => html`<tr><td class="mono">${p.code}</td><td><b>${p.artistic_name || p.full_name}</b>${p.artistic_name ? html`<br><span class="small muted">${p.full_name}</span>` : ''}</td>
-        <td>${p.song}${p.artist ? html`<br><span class="small muted">${p.artist}</span>` : ''}</td><td>${p.category_name || html`<span class="badge warn">Sin categoría</span>`}</td>
+      ${rows.map(p => html`<tr><td class="mono">${p.code}</td><td><b>${p.full_name}</b></td>
+        <td>${p.song || 'Por definir'}${p.musical_genre ? html`<br><span class="small muted">${p.musical_genre}</span>` : ''}${p.artist ? html`<br><span class="small muted">${p.artist}</span>` : ''}</td><td>${p.category_name || html`<span class="badge warn">Sin categoría</span>`}</td>
         <td><span class="badge ${STATUS_CLASS[p.status]}">${STATUS_LABEL[p.status]}</span></td><td class="num">${p.turn ?? '—'}</td>
         <td class="actions" style="justify-content:flex-end"><button class="btn small secondary" data-act="p-edit" data-id="${p.id}">Editar</button>
         <button class="btn small danger" data-act="p-del" data-id="${p.id}">Eliminar</button></td></tr>`)}</tbody></table></div>`.s;
   }
   function participantForm(p = {}) {
     return html`<div class="grid2"><div class="field"><label for="f1">Nombre completo *</label><input id="f1" name="full_name" required value="${p.full_name || ''}"></div>
-      <div class="field"><label for="f2">Nombre artístico</label><input id="f2" name="artistic_name" value="${p.artistic_name || ''}"></div></div>
-      <div class="grid2"><div class="field"><label for="f3">Canción *</label><input id="f3" name="song" required value="${p.song || ''}"></div>
+      <div class="field"><label for="f2">Género musical (opcional)</label><input id="f2" name="musical_genre" maxlength="100" placeholder="Balada, pop, ranchera…" value="${p.musical_genre || ''}"></div></div>
+      <div class="grid2"><div class="field"><label for="f3">Canción (opcional)</label><input id="f3" name="song" value="${p.song || ''}"></div>
       <div class="field"><label for="f4">Artista original</label><input id="f4" name="artist" value="${p.artist || ''}"></div></div>
+      <div class="field"><label for="modality">Modalidad de audición</label><select id="modality" name="modality">${[['','Por definir'],['capela','A capela'],['instrumento','Con instrumento musical']].map(([v,l])=>html`<option value="${v}" ${(p.modality || '') === v ? raw('selected') : ''}>${l}</option>`)}</select></div>
       <div class="grid3"><div class="field"><label for="f5">Categoría</label><select id="f5" name="category_id"><option value="">— Sin categoría —</option>
         ${P.cats.filter(c => c.active || c.id === p.category_id).map(c => html`<option value="${c.id}" ${c.id === p.category_id ? raw('selected') : ''}>${c.name}</option>`)}</select></div>
       <div class="field"><label for="f6">Estado</label><select id="f6" name="status">${Object.entries(STATUS_LABEL).map(([k, v]) => html`<option value="${k}" ${(p.status || 'aprobado') === k ? raw('selected') : ''}>${v}</option>`)}</select></div>
       <div class="field"><label for="f7">Turno</label><input id="f7" name="turn" type="number" min="1" step="1" value="${p.turn ?? ''}"></div></div>
       <div class="field"><label for="f8">Código (opcional; se genera solo)</label><input id="f8" name="code" value="${p.code || ''}"></div>`;
   }
-  const pBody = fd => Object.fromEntries(['code', 'full_name', 'artistic_name', 'song', 'artist', 'category_id', 'status', 'turn'].map(k => [k, fd.get(k)]));
+  const pBody = fd => Object.fromEntries(['code', 'full_name', 'song', 'artist', 'category_id', 'status', 'turn','musical_genre','modality'].map(k => [k, fd.get(k)]));
   actions['p-new'] = () => modal({ title: 'Agregar participante', body: participantForm(), onSubmit: async fd => { await POST('/api/participants', pBody(fd)); toast('Participante agregado.', 'ok'); viewParticipantes(); } });
   actions['p-edit'] = el => {
     const p = P.list.find(x => x.id === Number(el.dataset.id));
@@ -308,7 +309,7 @@
   // --- importación CSV ---
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
   const COLS = { codigo: 'code', code: 'code', nombre: 'full_name', nombrecompleto: 'full_name', participante: 'full_name', nombreartistico: 'artistic_name', artistico: 'artistic_name',
-    cancion: 'song', artista: 'artist', artistaoriginal: 'artist', categoria: 'category', estado: 'status', turno: 'turn' };
+    genero: 'musical_genre', generomusical: 'musical_genre', modalidad: 'modality', cancion: 'song', artista: 'artist', artistaoriginal: 'artist', categoria: 'category', estado: 'status', turno: 'turn' };
   function parseCSV(text) {
     text = text.replace(/^﻿/, '');
     const first = text.split(/\r?\n/)[0] || '';
@@ -329,7 +330,7 @@
   }
   actions['p-import'] = () => modal({
     title: 'Importar participantes desde CSV', submit: 'Importar',
-    body: html`<p>Columnas reconocidas: <span class="mono">codigo, nombre, nombre artistico, cancion, artista, categoria, estado, turno</span>. La categoría debe existir con el mismo nombre. Si el código ya existe, se actualiza. Funciona con CSV exportado desde Excel (coma o punto y coma).</p>
+    body: html`<p>Columnas reconocidas: <span class="mono">codigo, nombre, cancion, artista, genero musical, modalidad (capela o instrumento), categoria, estado, turno</span>. La categoría debe existir con el mismo nombre. Si el código ya existe, se actualiza. Funciona con CSV exportado desde Excel (coma o punto y coma).</p>
       <p><a href="#" data-act="p-template">Descargar plantilla</a></p>
       <div class="field"><label for="csvf">Archivo CSV</label><input id="csvf" type="file" accept=".csv,text/csv,text/plain"></div>
       <div class="field"><label for="csvt">…o pegue el contenido aquí</label><textarea id="csvt" name="csv" rows="6" class="mono"></textarea></div>`,
@@ -348,7 +349,7 @@
     const rd = new FileReader(); rd.onload = () => { $('#csvt').value = rd.result; }; rd.readAsText(e.target.files[0], 'utf-8');
   });
   actions['p-template'] = () => {
-    const csv = '﻿codigo;nombre;nombre artistico;cancion;artista;categoria;estado;turno\r\n;Nombre Apellido;;Título de la canción;Artista original;Principiante - Mayor de edad;aprobado;1\r\n';
+    const csv = '﻿codigo;nombre;cancion;artista;genero musical;modalidad;categoria;estado;turno\r\n;Nombre Apellido;Título de la canción;Artista original;Balada;capela;Adulto - Amateur;aprobado;1\r\n';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'plantilla-participantes.csv'; a.click();
   };
 
@@ -356,10 +357,10 @@
   let CATS = [];
   async function viewCategorias() {
     CATS = await GET('/api/categories');
-    main().innerHTML = html`${pageHead('Categorías', html`<button class="btn" data-act="c-new">Nueva categoría</button>`)}
+    main().innerHTML = html`${pageHead('Categorías', html`<button class="btn secondary" data-act="c-defaults">Cargar 8 categorías del festival</button> <button class="btn" data-act="c-new">Nueva categoría</button>`)}
       <div class="notice">Los rangos de edad y el cruce edad/experiencia están <b>por definir</b> con la organización (RN‑08). Aquí puede configurarlos libremente; no cambian a los participantes ya asignados.</div>
       ${!CATS.length ? html`<div class="card empty">Aún no hay categorías.</div>` : html`<div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Edad</th><th>Nivel</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${CATS.map(c => html`<tr><td><b>${c.name}</b></td><td>${c.min_age == null && c.max_age == null ? 'Todas' : `${c.min_age ?? 0} – ${c.max_age ?? '+'}`}</td><td>${LEVEL_LABEL[c.level] || c.level}</td>
+      ${CATS.map(c => html`<tr><td><b>${c.name}</b></td><td>${c.min_age == null && c.max_age == null ? 'Todas' : `${c.min_age ?? 0} – ${c.max_age ?? '+'}`}</td><td>${LEVEL_LABEL[c.level] || LEGACY_LEVEL[c.level] || c.level}</td>
         <td><span class="badge ${c.active ? 'ok' : ''}">${c.active ? 'Activa' : 'Inactiva'}</span></td>
         <td class="actions" style="justify-content:flex-end"><button class="btn small secondary" data-act="c-edit" data-id="${c.id}">Editar</button><button class="btn small danger" data-act="c-del" data-id="${c.id}">Eliminar</button></td></tr>`)}</tbody></table></div>`}`.s;
   }
@@ -369,6 +370,7 @@
     <div class="field"><label for="c3">Nivel musical</label><select id="c3" name="level">${Object.entries(LEVEL_LABEL).map(([k, v]) => html`<option value="${k}" ${(c.level || 'todos') === k ? raw('selected') : ''}>${v}</option>`)}</select></div></div>
     <label class="check"><input type="checkbox" name="active" ${c.active === 0 ? '' : raw('checked')}> Categoría activa</label>`;
   const catBody = fd => ({ name: fd.get('name'), min_age: fd.get('min_age'), max_age: fd.get('max_age'), level: fd.get('level'), active: fd.get('active') === 'on' });
+  actions['c-defaults'] = async () => { const r = await POST('/api/categories/festival-defaults'); toast(r.created+' categorías nuevas. Las anteriores se conservan.', 'ok'); viewCategorias(); };
   actions['c-new'] = () => modal({ title: 'Nueva categoría', body: catForm(), onSubmit: async fd => { await POST('/api/categories', catBody(fd)); viewCategorias(); } });
   actions['c-edit'] = el => { const c = CATS.find(x => x.id === Number(el.dataset.id)); modal({ title: 'Editar categoría', body: catForm(c), onSubmit: async fd => { await PUT('/api/categories/' + c.id, catBody(fd)); viewCategorias(); } }); };
   actions['c-del'] = async el => {
@@ -627,7 +629,7 @@
           const isDone = p.my_total != null, q = queued.has(p.id);
           return html`<button class="pcard ${isDone || q ? 'done' : ''}" data-act="jopen" data-id="${p.id}">
           <span class="code"><span>${p.code}</span><span>${p.turn ? 'Turno ' + p.turn : ''}</span></span><span class="nm">${p.display_name}</span>
-          <span class="sg">♪ ${p.song}${p.artist ? html` <span class="muted">— ${p.artist}</span>` : ''}</span><span class="small muted">${p.category_name}</span>
+          <span class="sg">♪ ${p.song}${p.artist ? html` <span class="muted">— ${p.artist}</span>` : ''}</span><span class="small muted">${p.category_name}${p.musical_genre ? ' · '+p.musical_genre : ''}</span>
           <span class="st">${q ? html`<span class="badge err">Sin enviar · guardada en este equipo</span>` : isDone ? html`<span class="badge ok">✓ Evaluado · ${fmt(p.my_total)} / ${fmt(p.my_total_max)}</span>` : html`<span class="badge warn">Por evaluar</span>`}</span></button>`;
         })}</div>`}`.s;
     const sel = $('#jr'); if (sel) sel.addEventListener('change', e => { jurorState.round = Number(e.target.value); viewJurado(); });
@@ -647,7 +649,7 @@
     const totalMax = crit.reduce((a, c) => a + c.max_points, 0);
     const val = c => prev && prev.scores && prev.scores[c.id] != null ? prev.scores[c.id] : '';
     main().innerHTML = html`<p><a href="#/jurado">← Volver a la lista</a></p>
-      <div class="eval-head"><div class="meta">${p.code} · ${p.category_name}${p.turn ? ' · Turno ' + p.turn : ''}</div><h1>${p.display_name}</h1><div class="meta">♪ ${p.song}${p.artist ? ' — ' + p.artist : ''}</div></div>
+      <div class="eval-head"><div class="meta">${p.code} · ${p.category_name}${p.turn ? ' · Turno ' + p.turn : ''}</div><h1>${p.display_name}</h1><div class="meta">♪ ${p.song || 'Por definir'}${p.artist ? ' — ' + p.artist : ''}${p.musical_genre ? ' · '+p.musical_genre : ''}</div></div>
       ${!open ? html`<div class="notice err">Esta ronda está cerrada: solo puede consultar su calificación.</div>` : ''}
       ${existing ? html`<div class="notice info">Ya calificó a este participante (${fmt(existing.total)} / ${fmt(existing.total_max)}). Puede corregirla mientras la ronda esté abierta.</div>` : ''}
       <form id="evalform" data-form="eval-save" novalidate>${crit.map(c => html`<div class="crit" data-cid="${c.id}">

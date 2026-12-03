@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA_V1 = `
 CREATE TABLE users (
@@ -155,7 +155,7 @@ function migrate(db) {
       db.pragma('user_version = 1');
     })();
   }
-  if (db.pragma('user_version', { simple: true }) < SCHEMA_VERSION) {
+  if (db.pragma('user_version', { simple: true }) < 2) {
     // SQLite no permite cambiar CHECK directamente. Reconstruir conservando IDs.
     db.pragma('foreign_keys = OFF');
     try {
@@ -181,6 +181,12 @@ function migrate(db) {
     } finally {
       db.pragma('foreign_keys = ON');
     }
+  }
+  if (db.pragma('user_version', { simple: true }) < 3) {
+    db.transaction(() => {
+      db.exec('ALTER TABLE participants ADD COLUMN musical_genre TEXT; ALTER TABLE participants ADD COLUMN modality TEXT;');
+      db.pragma('user_version = 3');
+    })();
   }
 }
 

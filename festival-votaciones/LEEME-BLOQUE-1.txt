@@ -1,0 +1,7 @@
+Actualización parcial 0.3.0 - bloque 1 (categorías y participantes)
+Cerrar la aplicación. Extraer y reemplazar únicamente public/app.js, server/app.js, server/db.js, tests/api.test.js en la raíz del proyecto. No reemplazar package.json ni package-lock.json.
+Ejecutar npm test (7 pruebas esperadas), luego npm start.
+En Categorías pulsar Cargar 8 categorías del festival. Los registros anteriores permanecen; revisar y reasignar manualmente los participantes que corresponda antes de desactivar categorías anteriores. No modificar categorías de evaluaciones históricas sin revisar sus resultados.
+Edades propuestas: 0-12, 13-17, 18-64, 65+. Confirmar con reglamento.
+Género musical opcional, modalidad de audición opcional, canción opcional. Nombre completo visible. CSV actualizado.
+La migración añade dos columnas sin eliminar registros. No se cambia la rúbrica, rol abogado ni recuperación por correo en este bloque. No generar instalador definitivo.

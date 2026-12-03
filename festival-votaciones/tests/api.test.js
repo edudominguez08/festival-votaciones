@@ -193,3 +193,21 @@ test('personalización y recuperación de administrador de un solo uso', async (
   assert.equal((await anon.post('/api/recover',{username:'admin',code:r.body.code,next:'Admin-Other-1234'})).status,400);
   assert.equal((await anon.post('/api/login',{username:'admin',password:'Admin-New-1234'})).status,200);
 });
+
+
+test('categorías del festival y datos artísticos opcionales', async () => {
+  const admin=client(), anon=client();
+  assert.equal((await admin.post('/api/login',{username:'admin',password:'Admin-New-1234'})).status,200);
+  assert.equal((await anon.post('/api/categories/festival-defaults')).status,401);
+  const first=await admin.post('/api/categories/festival-defaults');
+  assert.equal(first.status,200); assert.equal(first.body.created,8);
+  assert.equal((await admin.post('/api/categories/festival-defaults')).body.created,0);
+  const cats=(await admin.get('/api/categories')).body;
+  const cat=cats.find(c=>c.name==='Adulto mayor - Amateur');
+  assert.equal(cat.min_age,65); assert.equal(cat.max_age,null);
+  const p=await admin.post('/api/participants',{full_name:'Persona de prueba',category_id:cat.id,musical_genre:'Bolero',modality:'capela'});
+  assert.equal(p.status,200);
+  const row=(await admin.get('/api/participants')).body.find(x=>x.id===p.body.id);
+  assert.equal(row.musical_genre,'Bolero'); assert.equal(row.modality,'capela'); assert.equal(row.song,'');
+  assert.equal((await admin.post('/api/participants',{full_name:'Prueba',modality:'pista'})).status,400);
+});

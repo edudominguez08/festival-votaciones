@@ -201,9 +201,20 @@ function createApp({ db, dataDir, port, backupDir }) {
       if (v != null && (!Number.isInteger(v) || v < 0 || v > 120)) throw bad(`La ${l} no es válida.`);
     }
     if (min_age != null && max_age != null && min_age > max_age) throw bad('La edad mínima no puede ser mayor que la máxima.');
-    const level = ['todos', 'amateur', 'principiante', 'intermedio', 'profesional'].includes(b.level) ? b.level : 'todos';
+    const level = b.level || 'todos';
+    if (!['todos','amateur','profesional'].includes(level)) throw bad('Seleccione Amateur o Profesional (o Todos para eventos sin distinción).');
     return { name, min_age, max_age, level, active: b.active === false || b.active === 0 ? 0 : 1 };
   }
+  api.post('/categories/festival-defaults', needAdmin, (req,res) => {
+    const groups = [['Infantil',0,12],['Juvenil',13,17],['Adulto',18,64],['Adulto mayor',65,null]];
+    const insert = db.prepare('INSERT INTO categories(name,min_age,max_age,level) VALUES (?,?,?,?) ON CONFLICT(name) DO NOTHING');
+    let created=0;
+    db.transaction(() => {
+      for (const [name,min,max] of groups) for (const [label,level] of [['Amateur','amateur'],['Profesional','profesional']]) created += insert.run(`${name} - ${label}`,min,max,level).changes;
+      audit(db,req.user,'crear_categorias_festival','categories',null,{created});
+    })();
+    res.json({created});
+  });
   api.post('/categories', needAdmin, (req, res) => {
     const c = categoryInput(req.body || {});
     try {
@@ -241,7 +252,10 @@ function createApp({ db, dataDir, port, backupDir }) {
     const full_name = String(b.full_name || '').trim();
     const song = String(b.song || '').trim();
     if (!full_name) throw bad('El nombre del participante es obligatorio.');
-    if (!song) throw bad('La canción es obligatoria.');
+    const musical_genre = String(b.musical_genre || '').trim() || null;
+    if (musical_genre && musical_genre.length > 100) throw bad('Género musical demasiado largo.');
+    const modality = String(b.modality || '').trim() || null;
+    if (modality && !['capela','instrumento'].includes(modality)) throw bad('Modalidad no válida.');
     const status = b.status || 'aprobado';
     if (!STATUSES.includes(status)) throw bad('Estado no válido.');
     let category_id = b.category_id === '' || b.category_id == null ? null : Number(b.category_id);
@@ -250,7 +264,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     if (turn != null && !Number.isInteger(turn)) throw bad('El turno debe ser un número entero.');
     return {
       code: String(b.code || '').trim() || null, full_name, artistic_name: String(b.artistic_name || '').trim() || null,
-      song, artist: String(b.artist || '').trim() || null, category_id, status, turn
+      song, musical_genre, modality, artist: String(b.artist || '').trim() || null, category_id, status, turn
     };
   }
   api.get('/participants', needAdmin, (req, res) => {
@@ -262,8 +276,8 @@ function createApp({ db, dataDir, port, backupDir }) {
     const p = participantInput(req.body || {});
     p.code = p.code || nextCode();
     try {
-      const r = db.prepare(`INSERT INTO participants(code,full_name,artistic_name,song,artist,category_id,status,turn)
-        VALUES (@code,@full_name,@artistic_name,@song,@artist,@category_id,@status,@turn)`).run(p);
+      const r = db.prepare(`INSERT INTO participants(code,full_name,artistic_name,song,artist,category_id,status,turn,musical_genre,modality)
+        VALUES (@code,@full_name,@artistic_name,@song,@artist,@category_id,@status,@turn,@musical_genre,@modality)`).run(p);
       audit(db, req.user, 'crear', 'participants', r.lastInsertRowid, p);
       res.json({ id: r.lastInsertRowid, code: p.code });
     } catch (e) { if (/UNIQUE/.test(e.message)) throw conflict('Ya existe un participante con ese código.'); throw e; }
@@ -273,9 +287,12 @@ function createApp({ db, dataDir, port, backupDir }) {
     const cur = db.prepare('SELECT * FROM participants WHERE id=?').get(req.params.id);
     if (!cur) throw new HttpError(404, 'Participante no encontrado.');
     p.code = p.code || cur.code;
+    if (req.body.artistic_name === undefined) p.artistic_name = cur.artistic_name;
+    if (req.body.musical_genre === undefined) p.musical_genre = cur.musical_genre;
+    if (req.body.modality === undefined) p.modality = cur.modality;
     try {
       db.prepare(`UPDATE participants SET code=@code,full_name=@full_name,artistic_name=@artistic_name,song=@song,artist=@artist,
-        category_id=@category_id,status=@status,turn=@turn WHERE id=@id`).run({ ...p, id: cur.id });
+        category_id=@category_id,status=@status,turn=@turn,musical_genre=@musical_genre,modality=@modality WHERE id=@id`).run({ ...p, id: cur.id });
     } catch (e) { if (/UNIQUE/.test(e.message)) throw conflict('Ya existe un participante con ese código.'); throw e; }
     audit(db, req.user, 'editar', 'participants', cur.id, { antes: cur, despues: p });
     res.json({ ok: true });
@@ -298,14 +315,15 @@ function createApp({ db, dataDir, port, backupDir }) {
           const catName = String(r.category || '').trim().toLowerCase();
           if (catName && !cats.has(catName)) throw new Error(`categoría «${r.category}» no existe`);
           const p = participantInput({ ...r, category_id: catName ? cats.get(catName) : null, status: String(r.status || 'aprobado').trim().toLowerCase().replace(/ó/g, 'o').replace(/\s+/g, '_') });
-          const ex = p.code ? db.prepare('SELECT id FROM participants WHERE code=?').get(p.code) : null;
+          const ex = p.code ? db.prepare('SELECT id,artistic_name,musical_genre,modality FROM participants WHERE code=?').get(p.code) : null;
           if (ex) {
-            db.prepare(`UPDATE participants SET full_name=@full_name,artistic_name=@artistic_name,song=@song,artist=@artist,category_id=@category_id,status=@status,turn=@turn WHERE id=@id`).run({ ...p, id: ex.id });
+            for (const field of ['artistic_name','musical_genre','modality']) if (r[field] === undefined) p[field] = ex[field];
+            db.prepare(`UPDATE participants SET full_name=@full_name,artistic_name=@artistic_name,song=@song,artist=@artist,category_id=@category_id,status=@status,turn=@turn,musical_genre=@musical_genre,modality=@modality WHERE id=@id`).run({ ...p, id: ex.id });
             result.updated++;
           } else {
             p.code = p.code || nextCode();
-            db.prepare(`INSERT INTO participants(code,full_name,artistic_name,song,artist,category_id,status,turn)
-              VALUES (@code,@full_name,@artistic_name,@song,@artist,@category_id,@status,@turn)`).run(p);
+            db.prepare(`INSERT INTO participants(code,full_name,artistic_name,song,artist,category_id,status,turn,musical_genre,modality)
+              VALUES (@code,@full_name,@artistic_name,@song,@artist,@category_id,@status,@turn,@musical_genre,@modality)`).run(p);
             result.created++;
           }
         } catch (e) { result.errors.push({ row: i + 1, error: e.message }); }
@@ -438,7 +456,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     const roundId = Number(req.query.round);
     const round = getRound(roundId);
     const rows = db.prepare(`
-      SELECT p.id, p.code, COALESCE(p.artistic_name, p.full_name) AS display_name, p.song, p.artist, p.turn,
+      SELECT p.id, p.code, p.full_name AS display_name, p.song, p.artist, p.turn, p.musical_genre, p.modality,
              p.category_id, c.name AS category_name,
              e.total AS my_total, e.total_max AS my_total_max, e.updated_at AS my_updated_at
       FROM participants p
@@ -493,7 +511,7 @@ function createApp({ db, dataDir, port, backupDir }) {
     const round = getRound(roundId);
     const settings = getSettings(db);
     const criteria = db.prepare('SELECT id,name,max_points FROM criteria WHERE active=1 ORDER BY position,id').all();
-    const participants = db.prepare(`SELECT p.id,p.code,COALESCE(p.artistic_name,p.full_name) AS display_name,p.full_name,p.song,p.artist,p.category_id,c.name AS category_name
+    const participants = db.prepare(`SELECT p.id,p.code,p.full_name AS display_name,p.full_name,p.song,p.artist,p.category_id,c.name AS category_name
       FROM participants p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='aprobado' ORDER BY p.code`).all();
     const evRows = db.prepare('SELECT id,participant_id,juror_id,total FROM evaluations WHERE round_id=?').all(round.id);
     const sc = db.prepare('SELECT evaluation_id,criterion_id,points FROM evaluation_scores WHERE evaluation_id IN (SELECT id FROM evaluations WHERE round_id=?)').all(round.id);
@@ -538,7 +556,7 @@ function createApp({ db, dataDir, port, backupDir }) {
 
     const wd = wb.addWorksheet('Detalle por jurado');
     wd.addRow(['Código', 'Participante', 'Categoría', 'Jurado', ...criteria.map(c => c.name), 'Total', 'Comentario', 'Última modificación']).font = { bold: true };
-    const det = db.prepare(`SELECT e.id,e.total,e.comments,e.updated_at,p.code,COALESCE(p.artistic_name,p.full_name) dn,c.name cat,u.name juror
+    const det = db.prepare(`SELECT e.id,e.total,e.comments,e.updated_at,p.code,p.full_name dn,c.name cat,u.name juror
       FROM evaluations e JOIN participants p ON p.id=e.participant_id LEFT JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=e.juror_id
       WHERE e.round_id=? ORDER BY c.name,p.code,u.name`).all(round.id);
     const scs = db.prepare('SELECT criterion_id,points FROM evaluation_scores WHERE evaluation_id=?');
