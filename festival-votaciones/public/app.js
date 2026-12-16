@@ -84,6 +84,13 @@
 
   // ---------- acciones por data-act ----------
   const actions = {};
+  actions['toggle-local-pw'] = el => {
+    const input = el.parentElement.querySelector('input');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    el.textContent = show ? 'Ocultar' : 'Mostrar';
+    el.setAttribute('aria-pressed', String(show));
+  };
   actions['close-modal'] = () => closeModal();
   document.addEventListener('click', async e => {
     const el = e.target.closest('[data-act]'); if (!el) return;
@@ -180,7 +187,7 @@
   actions.forgot = () => modal({title:'Recuperar contraseña',body:html`<p>Jurados y abogados: soliciten una contraseña temporal a coordinación.</p><p>Administrador: solicite un código por correo o use el código de emergencia previamente guardado.</p><button type="button" class="btn" data-act="email-request">Enviar código por correo</button> <button type="button" class="btn secondary" data-act="email-confirm">Ya tengo código</button> <button type="button" class="btn secondary" data-act="offline-recover">Código de emergencia</button>`});
   const nextModal=opts=>{closeModal();modal(opts);};
   actions['email-request']=()=>nextModal({title:'Enviar código',submit:'Enviar',body:html`<div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div>`,onSubmit:async fd=>{const result=await POST('/api/recover-email/request',{username:fd.get('username')});toast(result.message,'ok');setTimeout(()=>actions['email-confirm'](),100);}});
-  const recoverModal=(email)=>nextModal({title:email?'Código recibido por correo':'Código de emergencia',submit:'Restablecer',body:html`<div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div><div class="field"><label>Código<input name="code" type="password" required></label></div><div class="field"><label>Nueva contraseña<input name="next" type="password" minlength="8" maxlength="256" required></label></div><div class="field"><label>Confirmar contraseña<input name="repeat" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{if(fd.get('next')!==fd.get('repeat'))throw new Error('Las contraseñas no coinciden.');await POST(email?'/api/recover-email/confirm':'/api/recover',{username:fd.get('username'),code:fd.get('code'),next:fd.get('next')});toast('Contraseña restablecida. Inicie sesión.','ok');}});
+  const recoverModal=(email)=>nextModal({title:email?'Código recibido por correo':'Código de emergencia',submit:'Restablecer',body:html`<div class="field"><label>Usuario administrador<input name="username" value="admin" required></label></div><div class="field"><label>Código<div class="pw-row"><input name="code" type="password" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div><div class="field"><label>Nueva contraseña<div class="pw-row"><input name="next" type="password" minlength="8" maxlength="256" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div><div class="field"><label>Confirmar contraseña<div class="pw-row"><input name="repeat" type="password" minlength="8" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div>`,onSubmit:async fd=>{if(fd.get('next')!==fd.get('repeat'))throw new Error('Las contraseñas no coinciden.');await POST(email?'/api/recover-email/confirm':'/api/recover',{username:fd.get('username'),code:fd.get('code'),next:fd.get('next')});toast('Contraseña restablecida. Inicie sesión.','ok');}});
   actions['email-confirm']=()=>recoverModal(true);
   actions['offline-recover']=()=>recoverModal(false);
   actions.login = async (f, fd) => {
@@ -197,9 +204,9 @@
     $('#app').innerHTML = html`<div class="login-wrap"><form class="login-card" data-form="change-password">
       <h1>${forced ? 'Cree su contraseña' : 'Cambiar contraseña'}</h1>
       ${forced ? html`<p class="muted">Por seguridad debe reemplazar la contraseña temporal antes de continuar.</p>` : ''}
-      <div class="field"><label for="c">Contraseña actual</label><input id="c" name="current" type="password" required autofocus></div>
-      <div class="field"><label for="n">Nueva contraseña (mínimo 8 caracteres)</label><input id="n" name="next" type="password" minlength="8" required></div>
-      <div class="field"><label for="n2">Repita la nueva contraseña</label><input id="n2" name="repeat" type="password" minlength="8" required></div>
+      <div class="field"><label for="c">Contraseña actual</label><div class="pw-row"><input id="c" name="current" type="password" required autofocus><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></div>
+      <div class="field"><label for="n">Nueva contraseña (mínimo 8 caracteres)</label><div class="pw-row"><input id="n" name="next" type="password" minlength="8" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></div>
+      <div class="field"><label for="n2">Repita la nueva contraseña</label><div class="pw-row"><input id="n2" name="repeat" type="password" minlength="8" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></div>
       <p class="notice err" id="perr" hidden></p>
       <button class="btn big" style="width:100%;justify-content:center">Guardar contraseña</button>
       ${forced ? '' : html`<p style="text-align:center;margin:1rem 0 0"><a href="#" data-act="back">Cancelar y volver</a></p>`}</form></div>`.s;
@@ -241,9 +248,9 @@
   async function viewLawyers(){
     const list=await GET('/api/lawyers');
     main().innerHTML=html`${pageHead('Abogados · Fiscalización',html`<button class="btn" data-act="law-new">Agregar abogado</button>`)}<p class="muted">Acceso de solo lectura, sin permisos de votación ni administración.</p>${readonlyTable(['Nombre','Usuario','Estado','Acciones'],list.map(x=>[x.name,x.username,x.active?'Activo':'Inactivo',html`<button class="btn secondary small" data-act="law-edit" data-id="${x.id}">Editar</button> <button class="btn secondary small" data-act="law-reset" data-id="${x.id}">Restablecer contraseña</button>`]))}`.s;
-    actions['law-new']=()=>modal({title:'Nuevo abogado',body:html`<div class="field"><label>Nombre<input name="name" required></label></div><div class="field"><label>Usuario<input name="username" required></label></div><div class="field"><label>Contraseña temporal<input name="password" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers',Object.fromEntries(fd));viewLawyers();}});
+    actions['law-new']=()=>modal({title:'Nuevo abogado',body:html`<div class="field"><label>Nombre<input name="name" required></label></div><div class="field"><label>Usuario<input name="username" required></label></div><div class="field"><label>Contraseña temporal<div class="pw-row"><input name="password" type="password" minlength="8" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers',Object.fromEntries(fd));viewLawyers();}});
     actions['law-edit']=el=>{const x=list.find(x=>x.id===Number(el.dataset.id));modal({title:'Editar abogado',body:html`<div class="field"><label>Nombre<input name="name" value="${x.name}" required></label></div><label><input type="checkbox" name="active" ${x.active?raw('checked'):''}> Activo</label>`,onSubmit:async fd=>{await PUT('/api/lawyers/'+x.id,{name:fd.get('name'),active:fd.has('active')});viewLawyers();}});};
-    actions['law-reset']=el=>modal({title:'Restablecer contraseña',body:html`<div class="field"><label>Nueva contraseña temporal<input name="password" type="password" minlength="8" required></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers/'+el.dataset.id+'/reset-password',{password:fd.get('password')});toast('Contraseña temporal guardada.','ok');}});
+    actions['law-reset']=el=>modal({title:'Restablecer contraseña',body:html`<div class="field"><label>Nueva contraseña temporal<div class="pw-row"><input name="password" type="password" minlength="8" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div>`,onSubmit:async fd=>{await POST('/api/lawyers/'+el.dataset.id+'/reset-password',{password:fd.get('password')});toast('Contraseña temporal guardada.','ok');}});
   }
 
   // ================= ADMIN: resumen =================
@@ -599,7 +606,7 @@
   actions['save-settings'] = async (f, fd) => { state.settings = await PUT('/api/settings', { consolidation: fd.get('consolidation'), tie_break: fd.get('tie_break'), festival_name: fd.get('festival_name') }); updateTitle(); toast('Ajustes guardados.', 'ok'); route(); };
   actions.branding = async (f,fd) => { const file=fd.get('image'); const body={event_color:fd.get('color')}; if(file && file.size){if(file.size>1024*1024 || !['image/png','image/jpeg'].includes(file.type))throw new Error('Seleccione PNG o JPG de máximo 1 MB.');body.event_image=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});} state.settings=await PUT('/api/branding',body);applyBrand();route();toast('Identidad actualizada.','ok'); };
   actions['reset-brand']=async()=>{state.settings=await PUT('/api/branding',{event_color:'#6949bb',event_image:''});applyBrand();route();};
-  actions['recovery-code']=()=>modal({title:'Generar código',body:html`<div class="field"><label>Contraseña actual<input name="current" type="password" required></label></div>`,onSubmit:async fd=>{const r=await POST('/api/recovery-code',{current:fd.get('current')});setTimeout(()=>modal({title:'Guarde este código ahora',body:html`<p>Solo se muestra una vez. Guárdelo en un lugar seguro.</p><div class="field"><input readonly value="${r.code}" aria-label="Código de recuperación"></div>`}),50);}});
+  actions['recovery-code']=()=>modal({title:'Generar código',body:html`<div class="field"><label>Contraseña actual<div class="pw-row"><input name="current" type="password" required><button type="button" class="btn secondary" data-act="toggle-local-pw" aria-pressed="false">Mostrar</button></div></label></div>`,onSubmit:async fd=>{const r=await POST('/api/recovery-code',{current:fd.get('current')});setTimeout(()=>modal({title:'Guarde este código ahora',body:html`<p>Solo se muestra una vez. Guárdelo en un lugar seguro.</p><div class="field"><input readonly value="${r.code}" aria-label="Código de recuperación"></div>`}),50);}});
   actions.pw = () => { clearTimer(); passwordView(false); };
 
   // ================= JURADO =================
